@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="run-token" content="__TOKEN__">
+  <meta name="run-id" content="__RUN__">
+  <title>Holdfast · Run monitor</title>
+  <link rel="stylesheet" href="/monitor.css">
+  <script defer src="/monitor.js"></script>
+</head>
+<body>
+  <header><span class="brand">Holdfast</span><span class="divider"></span>Run monitor</header>
+  <main>
+    <div class="headline"><div><p id="state" role="status">Connecting</p><h1 id="scenario">Scheduling run</h1></div>
+      <button id="kill" disabled>KILL run</button></div>
+    <section class="metrics" aria-label="Current activity and budgets">
+      <div><h2>Current email</h2><p id="email">Waiting for mail</p></div>
+      <div><h2>Current step</h2><p id="step">Starting</p></div>
+      <div><h2>Run cost</h2><p id="cost">—</p><small id="remaining"></small></div>
+      <div><h2>Budget remaining</h2><p id="calls">—</p><small id="steps"></small></div>
+    </section>
+    <div class="timeline-head"><h2>Trace timeline</h2><label><input id="follow" type="checkbox" checked> Follow latest</label></div>
+    <div id="feed" tabindex="0" aria-label="Trace events"><ol id="events"></ol></div>
+  </main>
+</body>
+</html>

@@ -41,8 +41,8 @@ def test_cli_acceptance_on_persistent_sandbox(tmp_path, monkeypatch):
         return subprocess.run([sys.executable, "-m", "holdfast", *args],
                               cwd=tmp_path, text=True, capture_output=True, check=True).stdout
 
-    assert "BOOKED_AND_REPLIED" in cli("demo", "--scenario", "happy")
-    assert "SKIPPED_DUPLICATE" in cli("demo", "--scenario", "happy")
+    assert "BOOKED_AND_REPLIED" in cli("demo", "--scenario", "happy", "--monitor-port", "0")
+    assert "SKIPPED_DUPLICATE" in cli("demo", "--scenario", "happy", "--monitor-port", "0")
     assert "PASS (1 holds, 1 replies, 2 checked traces)" in cli("verify")
     paths = sorted((tmp_path / ".holdfast/demo/happy/traces").glob("*.jsonl"), key=lambda p: p.stat().st_mtime_ns)
     repeat = [json.loads(s) for s in paths[1].read_text().splitlines()]

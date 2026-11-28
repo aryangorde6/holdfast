@@ -10,6 +10,7 @@ from pydantic import AwareDatetime, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from . import store
+from .checkpoint import snapshot
 from .faults import perform
 from .scenario import SCENARIOS, Interval, Model, load_scenario
 
@@ -92,6 +93,11 @@ def create_app(database: Path, scenarios: Path = SCENARIOS, default: str = "demo
             raise HTTPException(422, "Message is empty")
         with storage.connect(write=True) as db:
             return store.deliver(db, bytes(raw))
+
+    @app.get("/admin/replay-seed")
+    async def replay_seed():
+        with storage.connect() as db:
+            return snapshot(db)
 
     @app.get("/admin/state")
     async def state():

@@ -114,30 +114,34 @@ class Models:
         self.provider = provider
         self.fixtures = fixtures
 
+    def identity(self, task, thread, filename):
+        return ("mock", True) if self.mode == "mock" else (self.provider.model, False)
+
+    async def response(self, task, thread, filename, system, user, limit):
+        if self.mode == "mock":
+            path = self.fixtures / filename
+            if not path.is_file():
+                raise MissingFixture("no recorded model response")
+            data = json.loads(path.read_text(encoding="utf-8"))
+            return data["source"], ModelResult(**data["response"])
+        return self.mode, await self.provider.generate(task, system, user, limit)
+
     async def call(self, run, task, facts, thread, email):
         filename = fixture_name(task, facts)
         system, user = prompt(task, facts)
-        model = "mock" if self.mode == "mock" else self.provider.model
+        model, mock = self.identity(task, thread, filename)
         source = self.mode
         record = None
 
         async def invoke(limit):
             nonlocal source, record
-            if self.mode == "mock":
-                path = self.fixtures / filename
-                if not path.is_file():
-                    raise MissingFixture("no recorded model response")
-                data = json.loads(path.read_text(encoding="utf-8"))
-                source = data["source"]
-                record = ModelResult(**data["response"])
-            else:
-                record = await self.provider.generate(task, system, user, limit)
+            source, record = await self.response(task, thread, filename, system, user, limit)
             return record
 
         # UTF-8 bytes bound text tokens conservatively; include the tool schema and wire framing.
         bound = len((system + user + canonical(schema())).encode()) + 768
         call = ModelCall(model, bound, 850 if task == "extract" else 160, invoke,
-                         mock=self.mode == "mock")
+                         mock=mock, fixture=filename)
         value = await run.guarded_call("model." + task, thread_id=thread, email_id=email, model_call=call)
         valid = validate(task, value)
         if self.mode == "record":
@@ -148,5 +152,6 @@ class Models:
                                  encoding="utf-8")
             temporary.replace(dest)
         run.record("decision", thread_id=thread, step=task, decision="validated model output",
+                   reason="Response passed the scheduling schema" if task == "extract" else "Received a bounded reply for the interval check",
                    output_summary={"fixture": filename, "source": source})
         return valid

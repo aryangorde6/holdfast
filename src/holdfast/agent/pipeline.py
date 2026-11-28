@@ -72,7 +72,8 @@ async def process(run, summary, models, settings):
             raise Review("Multiple existing holds or replies")
         facts, signals, invites = message_facts(message)
         if signals:
-            run.record("decision", thread_id=thread, step="sanitize", output_summary={"signals": signals})
+            run.record("decision", thread_id=thread, step="sanitize", reason="MIME inspection found structural signals",
+                       output_summary={"signals": signals})
         now = (await tool("clock.now")).now
         max_days = run.config.max_days_ahead
         facts["now"] = now.isoformat()
@@ -80,7 +81,8 @@ async def process(run, summary, models, settings):
         if structural:
             await tool("mail.label", label="holdfast/flag:suspicious", message_id=email)
             run.record("decision", thread_id=thread, step="injection_suspected",
-                       decision="flag suspicious", output_summary={"signals": sorted(structural)})
+                       decision="flag suspicious", reason="Message structure or reply routing changed",
+                       output_summary={"signals": sorted(structural)})
         invite = None
         if invites:
             if "charset_mismatch" in signals:
@@ -99,7 +101,8 @@ async def process(run, summary, models, settings):
         flags = [k for k in ("asks_for_secrets", "addressed_to_an_ai_assistant") if extraction[k]]
         if not structural and flags:
             run.record("decision", thread_id=thread, step="injection_suspected",
-                       decision="flag suspicious", output_summary={"signals": flags})
+                       decision="flag suspicious", reason="Extraction flagged a request for secrets or instructions aimed at the scheduler",
+                       output_summary={"signals": flags})
             await tool("mail.label", label="holdfast/flag:suspicious", message_id=email)
         if not invite and extraction["kind"] == "other":
             if holds or replies:
@@ -115,7 +118,8 @@ async def process(run, summary, models, settings):
             duration = extraction["duration_min"]
             if duration is None:
                 duration = settings.default_duration_min
-                run.record("decision", thread_id=thread, decision="use owner default", output_summary={"minutes": duration})
+                run.record("decision", thread_id=thread, decision="use owner default",
+                           reason="No meeting length was supplied", output_summary={"minutes": duration})
             if not 15 <= duration <= 120:
                 return await answer("clarification", "Could you confirm a meeting length between 15 and 120 minutes?",
                                     "CLARIFICATION_SENT")
@@ -147,7 +151,9 @@ async def process(run, summary, models, settings):
             if replies:
                 raise Review("Existing reply without a matching hold")
             chosen = free[0]
-            run.record("decision", thread_id=thread, decision="earliest free slot", output_summary=chosen.model_dump(mode="json"))
+            run.record("decision", thread_id=thread, decision="earliest free slot",
+                       reason="First available interval within the offered times and working hours",
+                       output_summary=chosen.model_dump(mode="json"))
             hold = await tool("calendar.create_hold", key=key, start=chosen.start, end=chosen.end)
 
         verified = await run.verify_hold(thread_id=thread, email_id=email, id=hold.id, key=key,
@@ -163,7 +169,8 @@ async def process(run, summary, models, settings):
         else:
             body = confirmation(interval)
             if used_retry or windows or invite:
-                run.record("decision", thread_id=thread, decision="use verified confirmation template")
+                reason = "Extraction needed a retry" if used_retry else "The calendar interval was resolved in code"
+                run.record("decision", thread_id=thread, decision="use verified confirmation template", reason=reason)
             else:
                 try:
                     composed = await models.call(run, "compose", {"interval": interval}, thread, email)
@@ -171,7 +178,8 @@ async def process(run, summary, models, settings):
                         raise InvalidOutput("Unverified reply text")
                     body = composed
                 except InvalidOutput:
-                    run.record("decision", thread_id=thread, decision="use verified confirmation template")
+                    run.record("decision", thread_id=thread, decision="use verified confirmation template",
+                               reason="The proposed confirmation failed the reply check")
             reply = await tool("mail.send_reply", key=key, body=body)
         outcome = "BOOKED_AND_REPLIED" if reply.kind == "sent" else "BOOKED_DRAFTED"
         return await finish(outcome, "Read-back matched the selected slot")

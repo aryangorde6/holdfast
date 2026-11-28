@@ -1,0 +1,32 @@
+:root {color-scheme:dark; font-family:"IBM Plex Mono",ui-monospace,monospace; background:#10161a; color:#e4eded}
+* {box-sizing:border-box}
+body {margin:0}
+header {border-bottom:1px solid #35444a; padding:1rem max(5vw,1rem); display:flex; align-items:center; gap:1rem; color:#b9c7c9; font-size:.88rem}
+.brand,h1,h2,button {font-family:"Inter",system-ui,sans-serif}
+.brand {font-size:1.35rem;font-weight:750;color:#e9f6ee}
+.divider {height:1.2rem;border-left:1px solid #546369}
+main {max-width:83rem;margin:auto;padding:1.5rem max(5vw,1rem)}
+.headline,.timeline-head {display:flex;align-items:center;justify-content:space-between;gap:1rem}
+#state {font-size:.83rem;color:#91e5bc;margin:.3rem 0}
+h1 {margin:.1rem 0 1rem;font-size:clamp(1.7rem,4vw,2.8rem);line-height:1.15}
+button {cursor:pointer;border:1px solid #ffb3a5;background:#fd8e7c;color:#251410;padding:.84rem 1.4rem;border-radius:.35rem;font-size:1rem;font-weight:750}
+button:disabled {opacity:.55;cursor:default}
+:focus-visible {outline:2px solid #98d9f1;outline-offset:3px}
+.metrics {display:grid;grid-template-columns:1.4fr 1.25fr 1fr 1fr;border-block:1px solid #35444a}
+.metrics div {padding:1rem 1rem 1rem 0;min-width:0}
+.metrics h2,small {font-size:.82rem;color:#a4b6ba}
+.metrics h2 {margin:0;font-weight:550}
+.metrics p {margin:.5rem 0 .25rem;overflow-wrap:anywhere}
+.timeline-head {margin-top:1rem}
+.timeline-head h2 {font-size:1.2rem}
+label {font-size:.8rem;color:#b9c7c9}
+#feed {height:clamp(14rem,55vh,46rem);overflow:auto;border:1px solid #35444a;border-radius:.35rem;background:#151e23}
+ol {margin:0;padding:0;list-style:none}
+li {border-bottom:1px solid #2b383e;display:grid;grid-template-columns:4.8rem 8.5rem 1fr;gap:.75rem;padding:.55rem .8rem;line-height:1.45;font-size:.82rem;overflow-wrap:anywhere}
+time {color:#a4b6ba;font-variant-numeric:tabular-nums}
+.kind {color:#a6c9ea}
+.decision .kind,.reconcile .kind {color:#dfc28e}
+.outcome .kind,.verify .kind,.run_end .kind {color:#96e0b6}
+.policy_block .kind,.budget_stop .kind,.kill .kind,.cancelled .kind,.error .kind {color:#ffa394}
+.detail {color:#aabdc1;display:block;font-size:.78rem}
+@media(max-width:700px){.metrics{grid-template-columns:1fr 1fr}li{grid-template-columns:4.5rem 1fr;gap:.25rem}li>div{grid-column:1/-1}.headline{align-items:flex-start}main{padding-top:1rem}}

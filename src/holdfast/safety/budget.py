@@ -25,6 +25,7 @@ class ModelCall:
     max_output_tokens: int
     invoke: Callable[[int], Awaitable[ModelResult]]
     mock: bool = False
+    fixture: str | None = None
 
 
 class Budget:

@@ -35,7 +35,7 @@ class Audit:
         self.seq = 0
 
     def event(self, kind: str, **values):
-        if values.keys() - set(FIELDS):
+        if values.keys() - set(FIELDS) - {"budget"}:
             raise ValueError("Unknown audit field")
         if "input" in values:
             values["input"] = bounded_input(values["input"])
@@ -53,11 +53,10 @@ class Audit:
         self.file.close()
 
 
-def check_trace(path: Path) -> int:
+def checked_events(path: Path):
     previous = FIRST_HASH
     run_id = None
     kind = None
-    count = 0
     with path.open(encoding="utf-8") as stream:
         for count, line in enumerate(stream, 1):
             try:
@@ -74,8 +73,13 @@ def check_trace(path: Path) -> int:
                 if event["run_id"] != run_id or kind == "run_end":
                     raise ValueError
                 previous, kind = checksum, event["kind"]
+                event["hash"] = checksum
             except (ValueError, KeyError, TypeError):
                 raise ValueError(f"Invalid audit record at line {count}") from None
+            yield event
     if kind != "run_end":
         raise ValueError("Incomplete trace: missing run_end")
-    return count
+
+
+def check_trace(path: Path) -> int:
+    return sum(1 for _ in checked_events(path))

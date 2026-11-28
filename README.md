@@ -20,6 +20,30 @@ Run `python -m holdfast demo --scenario happy` twice to check redelivery. The fi
 
 Mock mode costs $0 and needs no keys. It replays recorded extractions for all nine emails and recorded confirmations for exact-time bookings. The inbox, free/busy check, decisions, calendar writes, verification and outbox run locally on every fresh booking. A missing recording sends the message to human review.
 
+## Watch and replay a run
+
+Open `http://127.0.0.1:8787` while `demo` or `run` is active. The monitor follows the current email, tool calls, decisions and their reasons, policy blocks, spending and remaining budgets. Clear **Follow latest** to inspect earlier events. The page retains the last 500 events. The JSONL trace contains the full run.
+
+To try the KILL button, start the delayed-write demo and open the monitor. The command below waits for the page to connect before delivering the email.
+
+```sh
+python -m holdfast demo --scenario kill-mid-write --wait-for-monitor
+```
+
+When the current step reads `calendar.create_hold`, click **KILL run**. The timeline shows the cancelled call and the terminal run status. Run the following commands from the same directory to finish the booking and check that there is one hold and one reply.
+
+```sh
+python -m holdfast resume
+python -m holdfast demo --scenario kill-mid-write
+python -m holdfast verify
+```
+
+The monitor closes when its run ends. Use `--monitor-port 0` to select a free loopback port if 8787 is occupied. Each run issues a fresh stop token.
+
+Pass the JSONL path printed by the demo to `python -m holdfast replay <trace>`. Replay checks the audit chain, then creates a temporary sandbox with the recorded starting state, clock, faults and budgets. It feeds the recorded model responses back through validation and runs the scheduling tools again. A match prints the number of decisions checked. A difference prints the original and replayed decisions and exits with a failure status. Replay costs $0 even when the original used a live provider.
+
+A fresh demo trace can travel on its own with the same checkout. For a resumed or preloaded inbox, keep the trace directory’s `inputs/` alongside the JSONL. It holds fingerprinted synthetic sandbox data and any separately delivered messages needed for replay. Older mock demo traces use the corresponding recorded fixtures when their starting state can be reconstructed.
+
 ## Live model settings
 
 Install `requirements-live.txt` in the same environment to enable the two optional adapters. Set `LLM_MODE=live` in the ignored `.env`. For `LLM_PROVIDER=bedrock`, set `BEDROCK_MODEL_ID` to the inference profile ID and use an AWS profile with model invocation access. The region defaults to `us-east-1`. For `LLM_PROVIDER=secondary`, set `SECONDARY_MODEL` and `SECONDARY_API_KEY`. Put the active model’s rates in `INPUT_USD_PER_MILLION` and `OUTPUT_USD_PER_MILLION`. The default projected usage cap is $0.05 per run.
@@ -54,7 +78,7 @@ Run `python -m pytest -q` for the acceptance tests, including the real HTTP time
 - `python -m holdfast demo --scenario lie` simulates a calendar that reports success and stores nothing. The agent sends no reply and records `NEEDS_HUMAN`.
 - `python -m holdfast demo --scenario http_429` waits for the provider’s retry interval and finishes one booking.
 - `python -m holdfast demo --scenario timeout-after-write` recovers the committed hold by key after the client times out.
-- `python -m holdfast demo --scenario kill-mid-write` delays the first hold write. From another terminal, run `python -m holdfast kill` during the pending write, then `python -m holdfast resume` and repeat the same demo command to finish the booking.
+- `python -m holdfast demo --scenario kill-mid-write` delays the first hold write. The monitor button and `python -m holdfast kill` both cancel the pending request.
 
 The individual email scenarios also include `busy-first`, `missing-zone`, `weekday-mismatch`, `all-busy`, `hidden-html`, `newsletter` and `uk-window`. Run `python -m pytest -q tests/scenarios` to exercise them and the negative control that disables reconciliation for one test.
 

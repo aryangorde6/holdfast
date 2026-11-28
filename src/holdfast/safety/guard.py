@@ -5,6 +5,8 @@ from contextlib import suppress
 from pathlib import Path
 
 from ..config import SafetyConfig
+from ..llm.base import InvalidOutput, MissingFixture, ProviderUnavailable
+from ..sandbox.checkpoint import save_mail
 from ..tools.client import Retryable, SandboxClient, ToolFailure
 from ..tools.registry import TOOLS, Booking, Event, Reply
 from .audit import Audit
@@ -30,9 +32,22 @@ class SafetyRun:
         self._verified = {}
         self._task = None
         self.audit = None
+        self.current_email = ""
+        self.capture_mail = False
+
+    @property
+    def active(self):
+        return self._task is not None and not self._task.done()
 
     def record(self, kind, **fields):
-        self.audit.event(kind, cost_usd_total=str(self.budget.cost), **fields)
+        if kind == "email_start":
+            self.current_email = fields["input"]["message_id"]
+        remaining = {
+            "usd_left": str(self.config.max_run_cost_usd - self.budget.cost),
+            "calls_left": self.config.max_llm_calls_per_run - self.budget.total_calls,
+            "steps_left": self.config.max_steps_per_email - self.budget.steps[self.current_email],
+        }
+        self.audit.event(kind, cost_usd_total=str(self.budget.cost), budget=remaining, **fields)
 
     def _check(self):
         if asyncio.current_task() is not self._task:
@@ -40,13 +55,15 @@ class SafetyRun:
         if self.switch.stopped(self._generation):
             raise RunKilled("Kill switch active")
 
-    async def execute(self, pipeline, *, scenario="demo-inbox", sandbox_state_hash=None):
+    async def execute(self, pipeline, *, scenario="demo-inbox", sandbox_state_hash=None, replay_info=None):
         if self.audit is not None:
             raise RuntimeError("Create a fresh SafetyRun for each run")
         self.audit = Audit(self.traces)
         self._generation = self.switch.generation()
         self.record("run_start", input={"scenario": scenario, "sandbox_state_hash": sandbox_state_hash,
-                                       "config": self.config.model_dump(mode="json")})
+                                       "config": self.config.model_dump(mode="json"),
+                                       **(replay_info or {}), "resumed": self._generation is not None,
+                                       "stopped": self.switch.stopped(self._generation)})
         watcher = None
         status = "failed"
         self._client = SandboxClient(self.port, self.config.tool_timeout_s)
@@ -153,6 +170,8 @@ class SafetyRun:
                 if name == "mail.get_message":
                     self._recipients[thread] = result.reply_recipient
                 summary = self._summary(result)
+                if name == "mail.get_message" and self.capture_mail:
+                    summary["mail_hash"] = save_mail(self.traces, result.raw_b64)
                 self.record("tool_result", **context, status="ok", duration_ms=elapsed(), output_summary=summary)
                 return result
 
@@ -219,8 +238,10 @@ class SafetyRun:
         reserved = self.budget.reserve(email, call)
         context = {"tool": name, "thread_id": thread, "tier": "read", "model": call.model}
         self.record("llm_call", **context, status="started", input={
-            "input_token_bound": call.input_token_bound, "max_output_tokens": call.max_output_tokens})
+            "input_token_bound": call.input_token_bound, "max_output_tokens": call.max_output_tokens,
+            "fixture": call.fixture, "mock": call.mock})
         started = time.monotonic()
+        result = None
         try:
             async with asyncio.timeout(self.config.llm_timeout_s):
                 result = await call.invoke(call.max_output_tokens)
@@ -232,8 +253,15 @@ class SafetyRun:
             self.record("cancelled", **context, status="cancelled", reason="Model result discarded")
             raise
         except Exception as exc:
-            self.record("tool_result", **context, status="error", reason=type(exc).__name__)
+            detail = {}
+            if isinstance(exc, (InvalidOutput, MissingFixture, ProviderUnavailable)):
+                detail["output_summary"] = {"message": str(exc)}
+            elif isinstance(exc, BudgetStop) and isinstance(result, ModelResult):
+                detail.update(tokens={"input": result.input_tokens, "output": result.output_tokens},
+                              output_summary={"value": result.value})
+            self.record("tool_result", **context, status="error", reason=type(exc).__name__, **detail)
             raise
         self.record("tool_result", **context, status="ok", duration_ms=round((time.monotonic() - started) * 1000),
-                    tokens={"input": result.input_tokens, "output": result.output_tokens})
+                    tokens={"input": result.input_tokens, "output": result.output_tokens},
+                    output_summary={"value": result.value} if call.fixture else None)
         return result.value

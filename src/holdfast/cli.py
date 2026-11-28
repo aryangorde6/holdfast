@@ -1,7 +1,5 @@
 import argparse
 import asyncio
-import hashlib
-import json
 from pathlib import Path
 from uuid import uuid4
 
@@ -12,12 +10,15 @@ from .agent.runner import run_inbox, single_runner
 from .config import SafetyConfig
 from .demo import deliver_and_run, local_service
 from .llm.providers import configured
+from .monitor.server import monitor
+from .replay import replay
+from .sandbox.checkpoint import save_asset, scenario_fingerprint, seed_bytes, state_fingerprint
 from .safety.audit import check_trace
 from .safety.guard import SafetyRun
 from .sandbox import store
 from .sandbox.scenario import load_scenario
 from .verify import verify
-from .safety.killswitch import KillSwitch
+from .safety.killswitch import KillSwitch, RunKilled
 from .sandbox.scenario import SCENARIOS
 from .sandbox.server import MAX_EMAIL_BYTES, create_app
 
@@ -66,6 +67,10 @@ def main():
     runner.add_argument("--port", type=int, default=8025)
     demo = commands.add_parser("demo", help="Run the demo inbox or a single failure scenario")
     demo.add_argument("--scenario", default="demo-inbox")
+    for command in (runner, demo):
+        command.add_argument("--monitor-port", type=int, default=8787, help="Loopback monitor port")
+        command.add_argument("--wait-for-monitor", action="store_true", help="Start processing when the monitor opens")
+    commands.add_parser("replay", help="Repeat a trace in an isolated sandbox").add_argument("trace", type=Path)
     check = commands.add_parser("verify", help="Check calendar, replies and run traces")
     check.add_argument("--port", type=int, help="Check a running sandbox")
     check.add_argument("--traces", type=Path, help="Trace directory for this sandbox")
@@ -85,6 +90,12 @@ def main():
         cleared = KillSwitch(Path(".holdfast")).resume(Path("traces"))
         print("Resumed." if cleared else "Kill switch already clear.")
         return
+    if args.command == "replay":
+        try:
+            print(replay(args.trace))
+        except (ValueError, OSError, RuntimeError, httpx.HTTPError) as exc:
+            parser.exit(1, f"FAIL: {exc}\n")
+        return
     if args.command == "audit":
         try:
             count = check_trace(args.trace)
@@ -95,6 +106,8 @@ def main():
     if args.command in {"demo", "run", "verify"}:
         try:
             scheduling_command(args)
+        except RunKilled as exc:
+            parser.exit(1, f"STOPPED: {exc}. Run 'python -m holdfast resume' before restarting.\n")
         except (OSError, ValueError, RuntimeError, httpx.HTTPError) as exc:
             parser.exit(1, f"FAIL: {exc}\n")
         return
@@ -108,6 +121,25 @@ def main():
             deliver(args.path, args.port)
         except (OSError, ValueError, httpx.RequestError) as exc:
             parser.exit(1, f"Delivery failed: {exc}\n")
+
+
+async def monitored_run(run, args, client, scenario, models, work):
+    seed = client.get("/admin/replay-seed")
+    seed.raise_for_status()
+    info = {
+        "replay_version": 1, "seed_hash": save_asset(run.traces, seed_bytes(seed.json()), ".json"),
+        "scenario_hash": scenario_fingerprint(scenario),
+        "input_mode": "demo" if args.command == "demo" else "inbox", "model_mode": models.mode,
+    }
+    run.capture_mail = args.command == "run"
+    fingerprint = state_fingerprint(client.get("/admin/state").json()) if args.command == "demo" else None
+    async with monitor(run, args.monitor_port) as connected:
+        async def pipeline(r):
+            if args.wait_for_monitor:
+                await connected.wait()
+            return await work(r)
+        return await run.execute(pipeline, scenario=scenario.name, sandbox_state_hash=fingerprint, replay_info=info)
+
 
 def scheduling_command(args):
     config = SafetyConfig.load()
@@ -131,13 +163,16 @@ def scheduling_command(args):
         print(verify(state, args.traces or traces, config))
         return
 
+    if not 0 <= args.monitor_port <= 65535:
+        raise ValueError("Monitor port must be between 0 and 65535")
     scenario = load_scenario(args.scenario)
     models = configured(timeout=config.llm_timeout_s)
     with single_runner():
         if args.command == "run":
             run = SafetyRun(port=args.port, config=config)
-            asyncio.run(run.execute(lambda r: run_inbox(r, models, scenario.settings, once=args.once),
-                                    scenario=scenario.name))
+            with httpx.Client(base_url=f"http://127.0.0.1:{args.port}", trust_env=False) as client:
+                asyncio.run(monitored_run(run, args, client, scenario, models,
+                                          lambda r: run_inbox(r, models, scenario.settings, once=args.once)))
             return
         demo_dir = root / scenario.name
         active = demo_dir / "active"
@@ -153,16 +188,13 @@ def scheduling_command(args):
                 demo_dir /= attempt
         db = demo_dir / "sandbox.sqlite3"
         with local_service(db, scenario.name) as (port, client):
-            state = client.get("/admin/state").json()
-            fingerprint = hashlib.sha256(json.dumps(state, sort_keys=True).encode()).hexdigest()
             run = SafetyRun(port=port, config=config, traces=demo_dir / "traces")
             pending = latest.with_suffix(".tmp")
             pending.write_text(str(demo_dir.relative_to(root)))
             pending.replace(latest)
             print(f"Trace {run.traces}", flush=True)
-            outcomes = asyncio.run(run.execute(
-                lambda r: deliver_and_run(r, scenario, models, interval=5),
-                scenario=scenario.name, sandbox_state_hash=fingerprint))
+            outcomes = asyncio.run(monitored_run(run, args, client, scenario, models,
+                                                 lambda r: deliver_and_run(r, scenario, models, interval=5)))
             print(f"Trace {run.audit.path}")
             after = client.get("/admin/state").json()
             report = verify(after, run.traces, config)
