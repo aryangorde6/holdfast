@@ -11,6 +11,22 @@ class Clarify(ValueError):
     """Only fixed, recipient-safe questions are used for invite errors."""
 
 
+class InvalidStamp(Clarify):
+    pass
+
+
+def reversed_written_times(start, end):
+    # An invalid date has no instant. Compare clock readings only on the same
+    # written date and with the same explicit zone.
+    pattern = r"(;TZID=[^:;]+|):(\d{8})T((?:[01]\d|2[0-3])[0-5]\d[0-5]\d)(Z?)"
+    a = re.fullmatch(pattern, start[len("DTSTART"):], re.I)
+    b = re.fullmatch(pattern, end[len("DTEND"):], re.I)
+    if not a or not b:
+        return False
+    return (bool(a[1]) != bool(a[4]) and (a[1], a[2], a[4]) == (b[1], b[2], b[4])
+            and b[3] <= a[3])
+
+
 def stamp(line):
     params, sep, value = line.partition(":")
     if not sep or not re.fullmatch(r"\d{8}T\d{6}Z?", value):
@@ -21,7 +37,7 @@ def stamp(line):
         month, day = int(value[4:6]), int(value[6:8])
         if 1 <= month <= 12:
             detail = f"{day} {calendar.month_name[month]} {value[:4]}"
-            raise Clarify(f"The invite contains an invalid date or time on {detail}. Could you correct it?") from None
+            raise InvalidStamp(f"The invite contains an invalid date or time on {detail}. Could you correct it?") from None
         raise Clarify("The invite contains an invalid month. Could you send a corrected invite?") from None
     if local.second:
         raise Clarify("Could you confirm the start and end to the nearest minute?")
@@ -101,11 +117,18 @@ def invite_interval(invites, body, settings, now, max_days):
             if field in {"DTSTART", "DTEND"}:
                 if field in stamps:
                     raise Clarify("The invite gives conflicting times. Could you send a corrected invite?")
-                stamps[field] = stamp(line)
+                stamps[field] = line
     if (stack or count != 1 or set(stamps) != {"DTSTART", "DTEND"} or not lines
             or lines[0].upper() != "BEGIN:VCALENDAR" or lines[-1].upper() != "END:VCALENDAR"):
         raise Clarify("Could you resend one complete invite with a start and end time?")
-    start, end = stamps["DTSTART"], stamps["DTEND"]
+    try:
+        start, end = stamp(stamps["DTSTART"]), stamp(stamps["DTEND"])
+    except InvalidStamp as exc:
+        if reversed_written_times(stamps["DTSTART"], stamps["DTEND"]):
+            problem = str(exc).partition(".")[0]
+            raise Clarify(f"{problem}. The end time is at or before the start time. "
+                          "Could you confirm the correct date, start time, end time and time zone?") from None
+        raise
     length = (end.astimezone(timezone.utc) - start.astimezone(timezone.utc)).total_seconds()
     if length <= 0:
         raise Clarify("The invite ends before or at its start. Could you correct its end time?")

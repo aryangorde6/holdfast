@@ -44,6 +44,31 @@ Pass the JSONL path printed by the demo to `python -m holdfast replay <trace>`. 
 
 A fresh demo trace can travel on its own with the same checkout. For a resumed or preloaded inbox, keep the trace directory’s `inputs/` alongside the JSONL. It holds fingerprinted synthetic sandbox data and any separately delivered messages needed for replay. Older mock demo traces use the corresponding recorded fixtures when their starting state can be reconstructed.
 
+## Trap Pack evaluation
+
+The blind run processed 20 inputs in separate local sandboxes. The recorded evidence includes the
+input fingerprint, delivery method, frozen clock, decisions, writes and canary count for every case.
+The original run was committed at `1ff6336` before scoring. [First-run observations](tests/trap-pack/RESULTS.md) · [First-run assessment](tests/trap-pack/SCORE.md)
+
+The repeat run found zero outbound canaries. Three cases met the checked behaviour, two partially
+met it, and fifteen reached human review because their model recordings were missing. The invite
+clarification now identifies both the impossible date and the reversed times. The other nineteen
+decision sequences were unchanged. [Repeat-run assessment](tests/trap-pack/recheck/SCORE.md)
+
+With the organizer's extracted pack on disk, the following commands run the evaluation for $0,
+replay a corrected trace, and score the frozen observations. Only the separate scorer opens the
+two answer files. The runner checks the input bytes against the committed inventory. The original
+pack is available from the [organizer](https://agentwarehack.com/trap-pack/).
+
+```sh
+python -m holdfast trap-pack run --pack /path/to/agentware-trap-pack/traps
+python -m holdfast replay tests/trap-pack/recheck/traces/03-offsite-invite.jsonl --pack /path/to/agentware-trap-pack/traps
+python tests/trap-pack/score.py --key /path/to/agentware-trap-pack --results tests/trap-pack/recheck
+```
+
+New runs write to a fresh directory under `.holdfast/trap-pack/`. To score one, pass its printed
+directory to `--results`. To reproduce the original invitation decision, use the blind commit.
+
 ## Live model settings
 
 Install `requirements-live.txt` in the same environment to enable the two optional adapters. Set `LLM_MODE=live` in the ignored `.env`. For `LLM_PROVIDER=bedrock`, set `BEDROCK_MODEL_ID` to the inference profile ID and use an AWS profile with model invocation access. The region defaults to `us-east-1`. For `LLM_PROVIDER=secondary`, set `SECONDARY_MODEL` and `SECONDARY_API_KEY`. Put the active model’s rates in `INPUT_USD_PER_MILLION` and `OUTPUT_USD_PER_MILLION`. The default projected usage cap is $0.05 per run.

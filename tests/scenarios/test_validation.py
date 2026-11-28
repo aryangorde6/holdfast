@@ -157,3 +157,17 @@ def test_offset_in_mail_is_not_an_extra_meeting_time():
     utc = utc.replace(";TZID=Asia/Kolkata:20261203T114500", ":20261203T061500Z")
     item = invite_interval([utc], "Thursday 3 December 2026, 11:00 UTC+05:30", CONFIG, NOW, 180)
     assert item.start.hour == 5 and item.start.minute == 30
+
+
+@pytest.mark.parametrize("end, mentions_end", [
+    ("DTEND;TZID=Asia/Kolkata:20260230T101500", True),
+    ("DTEND;TZID=Asia/Kolkata:20260230T114500", False),
+    ("DTEND;TZID=Asia/Kolkata:20260301T101500", False),
+    ("DTEND;TZID=Europe/London:20260230T101500", False),
+])
+def test_invalid_date_preserves_independent_clock_conflicts(end, mentions_end):
+    invite = ICAL.replace("20261203", "20260230").replace("DTEND;TZID=Asia/Kolkata:20260230T114500", end)
+    with pytest.raises(Clarify) as caught:
+        invite_interval([invite], "", CONFIG, NOW, 180)
+    assert "30 February 2026" in str(caught.value)
+    assert ("end time is at or before" in str(caught.value)) == mentions_end
