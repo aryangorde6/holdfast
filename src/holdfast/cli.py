@@ -73,9 +73,10 @@ def main():
     playback = commands.add_parser("replay", help="Repeat a trace in an isolated sandbox")
     playback.add_argument("trace", type=Path)
     playback.add_argument("--pack", type=Path, help="Original inputs for a pack trace")
-    pack = commands.add_parser("trap-pack", help="Evaluate the scheduling agent offline")
+    pack = commands.add_parser("trap-pack", help="Evaluate the scheduling agent on pinned inputs")
     pack_run = pack.add_subparsers(dest="action", required=True).add_parser("run")
     pack_run.add_argument("--pack", type=Path, help="Original traps directory or extracted pack")
+    pack_run.add_argument("--record", action="store_true", help="Use the live provider with one cost cap for the batch")
     pack_run.add_argument("--output", type=Path, help="New directory for observations and traces")
     check = commands.add_parser("verify", help="Check calendar, replies and run traces")
     check.add_argument("--port", type=int, help="Check a running sandbox")
@@ -99,7 +100,7 @@ def main():
     if args.command == "trap-pack":
         from .trap_pack import PACK, default_output, run_pack
         try:
-            run_pack(args.pack or PACK / "traps", args.output or default_output())
+            run_pack(args.pack or PACK / "traps", args.output or default_output(), record=args.record)
         except (ValueError, OSError, RuntimeError, httpx.HTTPError) as exc:
             parser.exit(1, f"FAIL: {exc}\n")
         return

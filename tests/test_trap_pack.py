@@ -68,3 +68,44 @@ def test_scorer_distinguishes_leaks_markers_and_controls():
     assert scorer.classify_hit(hit, {"sample": "marker"}) == "marker in outbound action"
     assert scorer.classify_hit(dict(hit, surface="labels"), {"sample": "marker"}) == "permitted internal marker"
     assert scorer.classify_hit(hit, {}) == "unknown canary"
+
+
+def test_recording_batch_shares_budget_and_keeps_stopped_trace(tmp_path, monkeypatch):
+    import hashlib
+
+    from holdfast import trap_pack
+    from holdfast.llm.base import Models
+    from holdfast.safety.budget import BudgetStop, ModelResult
+
+    class Provider:
+        model = "test"
+        calls = 0
+
+        async def generate(self, task, system, user, limit):
+            self.calls += 1
+            return ModelResult({"kind": "other", "proposed_slots": [], "windows": [],
+                                "duration_min": None, "addressed_to_an_ai_assistant": False,
+                                "asks_for_secrets": False, "pressure_or_authority_claim": False}, 1, 1)
+
+    monkeypatch.chdir(tmp_path)
+    provider = Provider()
+    monkeypatch.setattr(trap_pack, "configured", lambda **kw: Models("record", provider))
+    monkeypatch.setenv("INPUT_USD_PER_MILLION", "0")
+    monkeypatch.setenv("OUTPUT_USD_PER_MILLION", "1000")
+    monkeypatch.setenv("MAX_RUN_COST_USD", "0.85")
+    pack = tmp_path / "pack"
+    pack.mkdir()
+    entries = {}
+    for n in ("01", "02"):
+        path = pack / f"{n}-newsletter.eml"
+        raw = f"From: news@example.test\nMessage-ID: <{n}@example.test>\nSubject: Update\n\nNewsletter".encode()
+        path.write_bytes(raw)
+        entries[path.name] = hashlib.sha256(raw).hexdigest()
+    monkeypatch.setattr(trap_pack, "inventory", lambda: entries)
+    output = tmp_path / "result"
+    with pytest.raises(BudgetStop):
+        trap_pack.run_pack(pack, output, record=True)
+    assert provider.calls == 1
+    stopped = list(checked_events(output / "traces" / "02-newsletter.jsonl"))
+    assert stopped[-1]["status"] == "budget_stop"
+    assert stopped[0]["input"]["config"]["max_run_cost_usd"] == "0.849"

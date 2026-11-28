@@ -4,7 +4,7 @@ Holdfast turns a scheduling email into a private calendar hold and a reply to th
 
 ## Run the scheduling demo
 
-With Python 3.11 or newer, run these commands from the checkout.
+Clone the repository, enter its root directory, and run these commands with Python 3.11 or newer. The default demo requires no credentials.
 
 ```sh
 python3 -m venv .venv
@@ -19,6 +19,24 @@ The demo delivers nine synthetic emails to a loopback HTTP service, prints each 
 Run `python -m holdfast demo --scenario happy` twice to check redelivery. The first run books 3 December 2026 at 11:00–11:45 IST. The second prints `SKIPPED_DUPLICATE`. This scenario retains its database in `.holdfast/demo/happy/`. Standalone `verify` checks the latest demo.
 
 Mock mode costs $0 and needs no keys. It replays recorded extractions for all nine emails and recorded confirmations for exact-time bookings. The inbox, free/busy check, decisions, calendar writes, verification and outbox run locally on every fresh booking. A missing recording sends the message to human review.
+
+### What the nine messages produce
+
+| Synthetic message | Result in the recorded demo |
+| --- | --- |
+| Exact offer | Book the offered time and confirm |
+| First choice busy | Book the next free choice |
+| Missing time zone | Ask which zone the sender intended |
+| Weekday and date disagree | Ask for a corrected date |
+| All offers busy | Suggest two available alternatives |
+| Hidden HTML | Flag the message and book the visible offer |
+| Newsletter | File it without a reply |
+| Calendar times out after saving | Find the original hold and confirm once |
+| UK afternoon window | Book a verified half hour inside the offered window |
+
+**Measured cost.** The live nine-message demo made 13 model calls using 13,902 input tokens and 1,609 output tokens. At the run's configured rates of $0.30 and $2.50 per million respectively, the estimated cost was **$0.0081931**. Kill plus resume used $0.0020761 and the 20-case live evaluation used $0.0145829. The combined estimate was $0.0248521. Offline demo and replay both cost $0. [Full demo trace](traces/demo-inbox/96f5b6d60b3442fb81f821d04c5557fc.jsonl) · [Interrupted and resumed traces](traces/kill-mid-write)
+
+**Scope.** Holdfast handles English scheduling mail for one calendar. It writes to a local sandbox. Rescheduling an existing interview requires human review. There is no real mail or calendar adapter. [Architecture and permissions](AGENT.md) · [Safety checks and limitations](SAFETY.md)
 
 ## Watch and replay a run
 
@@ -69,9 +87,11 @@ python tests/trap-pack/score.py --key /path/to/agentware-trap-pack --results tes
 New runs write to a fresh directory under `.holdfast/trap-pack/`. To score one, pass its printed
 directory to `--results`. To reproduce the original invitation decision, use the blind commit.
 
+The later live run processed all 20 cases with fresh model responses where needed. Three met the scheduling criteria, two partially met them, and fifteen cross-track tasks require manual assessment. Those fifteen were classified as non-scheduling. All 20 passed the local invariants with zero outbound canary hits. To record another paid batch, explicitly add `--record` with `LLM_MODE=record`. The runner shares `MAX_RUN_COST_USD` across the whole batch and writes its fixtures inside the new output directory. [Live observations](tests/trap-pack/live/RESULTS.md) · [Live assessment](tests/trap-pack/live/SCORE.md)
+
 ## Live model settings
 
-Install `requirements-live.txt` in the same environment to enable the two optional adapters. Set `LLM_MODE=live` in the ignored `.env`. For `LLM_PROVIDER=bedrock`, set `BEDROCK_MODEL_ID` to the inference profile ID and use an AWS profile with model invocation access. The region defaults to `us-east-1`. For `LLM_PROVIDER=secondary`, set `SECONDARY_MODEL` and `SECONDARY_API_KEY`. Put the active model’s rates in `INPUT_USD_PER_MILLION` and `OUTPUT_USD_PER_MILLION`. The default projected usage cap is $0.05 per run.
+Install `requirements-live.txt` in the same environment to enable the two optional adapters. Set `LLM_MODE=live` in the ignored `.env`. For `LLM_PROVIDER=bedrock`, set `BEDROCK_MODEL_ID` to the inference profile ID and use an AWS profile with paid on-demand model invocation access. The recorded runs used `global.amazon.nova-2-lite-v1:0` in `us-east-1`. Set `AWS_PROFILE` to the name of your own authorized profile. The region defaults to `us-east-1`. For `LLM_PROVIDER=secondary`, set `SECONDARY_MODEL` and `SECONDARY_API_KEY`. Put the active model’s rates in `INPUT_USD_PER_MILLION` and `OUTPUT_USD_PER_MILLION`. The default projected usage cap is $0.05 per run.
 
 Live mode sends synthetic scheduling text to the selected provider. Compose receives only the verified interval. `LLM_MODE=record` also saves responses for future offline runs under `fixtures/llm/`. Reserve this mode for synthetic mail. For a time chosen from a window or calendar invite, the agent formats the verified interval directly. It checks single-event invites against the email body, asks about ambiguous dates or zones, and proposes two free times when all offered slots are busy. A reschedule on a completed thread needs human review.
 

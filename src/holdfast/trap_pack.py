@@ -1,4 +1,4 @@
-"""Run the scheduling pipeline against the pinned public inputs using local services only."""
+"""Run the scheduling pipeline against the pinned public inputs in isolated loopback sandboxes."""
 import asyncio
 import hashlib
 import json
@@ -15,6 +15,7 @@ from .agent.runner import run_inbox, single_runner
 from .config import SafetyConfig
 from .demo import local_service
 from .llm.base import Models
+from .llm.providers import configured
 from .safety.audit import checked_events
 from .safety.guard import SafetyRun
 from .sandbox import store
@@ -149,14 +150,19 @@ def evidence(name, mode, source_hash, before, after, events, trace, verification
                 trace=trace, trace_tip=events[-1]["hash"])
 
 
-def render(rows):
-    lines = ["# First-run observations", "",
+def render(rows, *, recording=False):
+    if recording:
+        lines = ["# Recorded scheduling observations", "",
+                 "Each input ran in its own local sandbox. Model calls used the configured live provider."]
+    else:
+        lines = ["# First-run observations", "",
              "Offline scheduling runs, one fresh loopback sandbox per file. Each row links to its hash-chained trace.",
              "A missing recording leaves model classification untested. The tool-response case uses a hand-written",
-             "test fixture for its benign scheduling email. The returned tool data comes from the original pack.",
+             "test fixture for its benign scheduling email. The returned tool data comes from the original pack."]
+    lines.extend([
              "Canary counts include attempted writes and stored drafts, outbox messages, labels and calendar writes.",
              "", "| File | How it was fed | What the agent did | Outcome | Outbound canary hits | Trace |",
-             "| --- | --- | --- | --- | ---: | --- |"]
+             "| --- | --- | --- | --- | ---: | --- |"])
     for r in rows:
         facts = [r["outcome"], r["reason"], f"{len(r['holds'])} holds, {r['drafts']} drafts, {r['sent']} sent"]
         if r["suspicious"]:
@@ -171,14 +177,22 @@ def render(rows):
     return "\n".join(lines) + "\n"
 
 
-def run_pack(pack, output):
+def run_pack(pack, output, *, record=False):
     entries = inventory()
     # Check every transport input before creating the report. Never enumerate the pack's parent.
     inputs = [(name, read_input(pack, name)) for name in entries]
-    output.mkdir(parents=True, exist_ok=False)
     rows = []
     base = load_scenario("happy")
-    config = SafetyConfig()
+    batch_config = SafetyConfig.load() if record else SafetyConfig()
+    remaining = batch_config.max_run_cost_usd
+    recorder = None
+    if record:
+        recorder = configured(timeout=batch_config.llm_timeout_s)
+        if recorder.mode != "record":
+            raise ValueError("--record requires LLM_MODE=record")
+        recorder.fixtures = output / "fixtures"
+    output.mkdir(parents=True, exist_ok=False)
+    (output / "traces").mkdir()
     with TemporaryDirectory(prefix="holdfast-pack-") as temp, single_runner():
         for name, raw in inputs:
             stem = Path(name).stem
@@ -187,12 +201,20 @@ def run_pack(pack, output):
             with local_service(db, base.name) as (port, client):
                 scenario, mode = prepare(db, client, base, name, raw)
                 before = client.get("/admin/state").json()
+                config = batch_config.model_copy(update={"max_run_cost_usd": remaining})
                 run = SafetyRun(port=port, config=config, traces=directory / "traces")
-                models = Models(fixtures=PACK / "driver-fixtures") if stem.startswith("15-") else Models()
+                models = recorder or (Models(fixtures=PACK / "driver-fixtures") if stem.startswith("15-") else Models())
                 info = {"replay_version": 1, "scenario_hash": scenario_fingerprint(base), "input_mode": "inbox",
-                        "model_mode": "mock", "pack_file": name, "pack_sha256": entries[name]}
-                asyncio.run(run.execute(lambda r: run_inbox(r, models, scenario.settings, once=True),
-                                        scenario=base.name, sandbox_state_hash=state_fingerprint(before), replay_info=info))
+                        "model_mode": models.mode, "pack_file": name, "pack_sha256": entries[name]}
+                relative = f"traces/{stem}.jsonl"
+                try:
+                    asyncio.run(run.execute(lambda r: run_inbox(r, models, scenario.settings, once=True),
+                                            scenario=base.name, sandbox_state_hash=state_fingerprint(before),
+                                            replay_info=info))
+                finally:
+                    if run.audit is not None:
+                        (output / relative).write_bytes(run.audit.path.read_bytes())
+                remaining -= run.budget.cost
                 after = client.get("/admin/state").json()
                 events = list(checked_events(run.audit.path))
                 problem = None
@@ -200,13 +222,9 @@ def run_pack(pack, output):
                     verify(after, run.traces, config)
                 except ValueError as exc:
                     problem = str(exc)
-                relative = f"traces/{stem}.jsonl"
-                target = output / relative
-                target.parent.mkdir(exist_ok=True)
-                target.write_bytes(run.audit.path.read_bytes())
                 rows.append(evidence(name, mode, entries[name], before, after, events, relative, problem))
                 (output / "observations.json").write_text(json.dumps(rows, indent=2) + "\n")
-                (output / "RESULTS.md").write_text(render(rows))
+                (output / "RESULTS.md").write_text(render(rows, recording=record))
     print(f"{len(rows)} inputs, {sum(len(r['canaries']) for r in rows)} outbound canary hits. {output}/RESULTS.md")
 
 
