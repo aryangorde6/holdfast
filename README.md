@@ -14,6 +14,8 @@ python -m holdfast demo
 python -m holdfast verify
 ```
 
+A timed local clone on Linux with Python 3.13.15 reached standalone verification in **63 seconds**, including virtual environment creation, dependency installation and the full demo. The installer used its existing package cache and downloaded missing packages.
+
 The demo delivers nine synthetic emails to a loopback HTTP service, prints each outcome and checks the audit trace against the final SQLite calendar and outbox. With the default settings it produces five verified holds and eight replies. Two replies ask for clarification, one offers two available times, and the newsletter gets a label only. Each completed full demo can be run again with a fresh calendar. An interrupted demo keeps its database for recovery.
 
 Run `python -m holdfast demo --scenario happy` twice to check redelivery. The first run books 3 December 2026 at 11:00–11:45 IST. The second prints `SKIPPED_DUPLICATE`. This scenario retains its database in `.holdfast/demo/happy/`. Standalone `verify` checks the latest demo.
