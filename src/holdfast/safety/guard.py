@@ -116,20 +116,23 @@ class SafetyRun:
                 recovered = await self._reconcile(name, thread_id, email, args)
                 if recovered is not None:
                     return recovered
-            return await self._tool(name, thread_id, email, args, recipient, verified)
+            return await self._tool(name, thread_id, email, args, recipient, verified, purpose)
         except BudgetStop as exc:
             if not exc.recorded:
                 self.record("budget_stop", thread_id=thread_id, tool=name, status="stopped", reason=str(exc))
                 exc.recorded = True
             raise
 
-    async def _tool(self, name, thread, email, args, recipient, verified):
+    async def _tool(self, name, thread, email, args, recipient, verified, purpose):
         malformed = 0
         for attempt in range(self.config.max_retries + 1):
             self._check()
             self.budget.step(email)
             context = {"tool": name, "step": attempt + 1, "thread_id": thread, "tier": TOOLS[name].tier}
-            self.record("tool_call", **context, input=args.model_dump(mode="json"), policy="allowed")
+            payload = args.model_dump(mode="json")
+            if name in {"mail.send_reply", "mail.save_draft"}:
+                payload["purpose"] = purpose
+            self.record("tool_call", **context, input=payload, policy="allowed")
             started = time.monotonic()
 
             def elapsed():

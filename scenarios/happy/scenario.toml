@@ -1,0 +1,7 @@
+now = 2026-12-01T09:00:00+05:30
+owner = "sam@candidate.example.test"
+timezone = "Asia/Kolkata"
+working_days = [1, 2, 3, 4, 5]
+work_start = 10:00:00
+work_end = 19:00:00
+default_duration_min = 45

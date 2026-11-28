@@ -1,10 +1,22 @@
 import argparse
+import asyncio
+import hashlib
+import json
 from pathlib import Path
 
 import httpx
 import uvicorn
 
+from .agent.runner import run_inbox, single_runner
+from .config import SafetyConfig
+from .demo import local_service
+from .llm.providers import configured
 from .safety.audit import check_trace
+from .safety.guard import SafetyRun
+from .sandbox import store
+from .sandbox.scenario import load_scenario
+from .tools.registry import MessageSummary
+from .verify import verify
 from .safety.killswitch import KillSwitch
 from .sandbox.scenario import SCENARIOS
 from .sandbox.server import MAX_EMAIL_BYTES, create_app
@@ -46,6 +58,16 @@ def main():
     for command in (sandbox, delivery):
         command.add_argument("--port", type=int, default=8025)
 
+    runner = commands.add_parser("run", help="Process the sandbox inbox")
+    runner.add_argument("--once", action="store_true")
+    runner.add_argument("--scenario", default="demo-inbox")
+    runner.add_argument("--port", type=int, default=8025)
+    demo = commands.add_parser("demo", help="Deliver the happy scenario and verify the booking")
+    demo.add_argument("--scenario", choices=("happy",), default="happy")
+    check = commands.add_parser("verify", help="Check calendar, replies and run traces")
+    check.add_argument("--port", type=int, help="Check a running sandbox")
+    check.add_argument("--traces", type=Path, help="Trace directory for this sandbox")
+
     commands.add_parser("kill", help="Stop pending and future agent work")
     commands.add_parser("resume", help="Clear the stop flag for a fresh run")
     audit = commands.add_parser("audit", help="Inspect a run trace")
@@ -68,6 +90,12 @@ def main():
             parser.exit(1, f"FAIL: {exc}\n")
         print(f"PASS ({count} events)")
         return
+    if args.command in {"demo", "run", "verify"}:
+        try:
+            scheduling_command(args)
+        except (OSError, ValueError, RuntimeError, httpx.HTTPError) as exc:
+            parser.exit(1, f"FAIL: {exc}\n")
+        return
     if not 1 <= args.port <= 65535:
         parser.error("port must be between 1 and 65535")
     if args.command == "sandbox":
@@ -78,3 +106,55 @@ def main():
             deliver(args.path, args.port)
         except (OSError, ValueError, httpx.RequestError) as exc:
             parser.exit(1, f"Delivery failed: {exc}\n")
+
+def scheduling_command(args):
+    config = SafetyConfig.load()
+    demo_dir = Path(".holdfast") / "demo" / "happy"
+    db = demo_dir / "sandbox.sqlite3"
+    if args.command == "verify":
+        if args.port:
+            with httpx.Client(base_url=f"http://127.0.0.1:{args.port}", trust_env=False) as client:
+                response = client.get("/admin/state")
+                response.raise_for_status()
+                state = response.json()
+            traces = Path("traces")
+        else:
+            if not db.is_file():
+                raise ValueError("Run the happy demo first or specify --port")
+            with store.Store(db).connect() as conn:
+                state = store.state(conn)
+            traces = demo_dir / "traces"
+        print(verify(state, args.traces or traces, config))
+        return
+
+    scenario = load_scenario(args.scenario)
+    models = configured(timeout=config.llm_timeout_s)
+    with single_runner():
+        if args.command == "run":
+            run = SafetyRun(port=args.port, config=config)
+            asyncio.run(run.execute(lambda r: run_inbox(r, models, scenario.settings, once=args.once),
+                                    scenario=scenario.name))
+            return
+        with local_service(db, scenario.name) as (port, client):
+            for file in sorted((SCENARIOS / scenario.name / "emails").glob("*.eml")):
+                response = client.post("/admin/deliver", content=file.read_bytes(),
+                                       headers={"Content-Type": "message/rfc822"})
+                response.raise_for_status()
+            state = client.get("/admin/state").json()
+            delivered = [MessageSummary.model_validate(m) for m in state["inbox"]]
+            fingerprint = hashlib.sha256(json.dumps(state, sort_keys=True).encode()).hexdigest()
+            run = SafetyRun(port=port, config=config, traces=demo_dir / "traces")
+            outcomes = asyncio.run(run.execute(
+                lambda r: run_inbox(r, models, scenario.settings, delivered=delivered),
+                scenario=scenario.name, sandbox_state_hash=fingerprint))
+            print(f"Trace {run.audit.path}")
+            after = client.get("/admin/state").json()
+            invariant_report = verify(after, run.traces, config)
+            holds = [event for event in after["calendar"] if event["key"] is not None]
+            done = {label["label"] for label in after["labels"]}
+            if (len(holds) != 1 or len(after["drafts"] + after["outbox"]) != 1 or
+                    not done.intersection({"holdfast/done:BOOKED_DRAFTED", "holdfast/done:BOOKED_AND_REPLIED"})):
+                raise ValueError("Happy demo requires one completed booking and one reply")
+            if len(outcomes) != 1 or outcomes[0] not in {"BOOKED_AND_REPLIED", "BOOKED_DRAFTED", "SKIPPED_DUPLICATE"}:
+                raise ValueError("Happy demo did not finish its booking")
+            print(invariant_report)

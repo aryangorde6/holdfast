@@ -15,6 +15,7 @@ class SafetyConfig(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True, allow_inf_nan=False)
     send_mode: Literal["allowlist", "draft"] = "allowlist"
     send_allowlist: tuple[str, ...] = ("example.test",)
+    max_days_ahead: int = Field(default=180, ge=1, le=3650)
     max_steps_per_email: int = Field(default=15, ge=0)
     max_llm_calls_per_run: int = Field(default=40, ge=0)
     max_run_cost_usd: Decimal = Field(default=Decimal("0.05"), ge=0)
@@ -37,14 +38,18 @@ class SafetyConfig(BaseModel):
     @classmethod
     def load(cls, path: Path = Path(".env")):
         names = {field.upper(): field for field in cls.model_fields}
-        settings = {}
-        if path.is_file():
-            with path.open(encoding="utf-8") as env:
-                for line in env:
-                    key, separator, value = line.strip().partition("=")
-                    if separator and key in names and value.strip():
-                        settings[names[key]] = value.strip().strip("\"'")
-        for key, field in names.items():
-            if value := os.environ.get(key):
-                settings[field] = value
-        return cls.model_validate(settings)
+        values = environment(names, path)
+        return cls.model_validate({names[key]: value for key, value in values.items()})
+
+
+def environment(names, path=Path(".env")):
+    values = {}
+    if path.is_file():
+        for line in path.read_text(encoding="utf-8").splitlines():
+            key, separator, value = line.strip().partition("=")
+            if separator and key in names and value.strip():
+                values[key] = value.strip().strip("\"'")
+    for key in names:
+        if value := os.environ.get(key):
+            values[key] = value
+    return values
