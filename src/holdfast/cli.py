@@ -4,6 +4,8 @@ from pathlib import Path
 import httpx
 import uvicorn
 
+from .safety.audit import check_trace
+from .safety.killswitch import KillSwitch
 from .sandbox.scenario import SCENARIOS
 from .sandbox.server import MAX_EMAIL_BYTES, create_app
 
@@ -44,7 +46,28 @@ def main():
     for command in (sandbox, delivery):
         command.add_argument("--port", type=int, default=8025)
 
+    commands.add_parser("kill", help="Stop pending and future agent work")
+    commands.add_parser("resume", help="Clear the stop flag for a fresh run")
+    audit = commands.add_parser("audit", help="Inspect a run trace")
+    checks = audit.add_subparsers(dest="action", required=True)
+    checks.add_parser("check").add_argument("trace", type=Path)
+
     args = parser.parse_args()
+    if args.command == "kill":
+        KillSwitch(Path(".holdfast")).trigger()
+        print("Kill switch active.")
+        return
+    if args.command == "resume":
+        cleared = KillSwitch(Path(".holdfast")).resume(Path("traces"))
+        print("Resumed." if cleared else "Kill switch already clear.")
+        return
+    if args.command == "audit":
+        try:
+            count = check_trace(args.trace)
+        except (ValueError, OSError) as exc:
+            parser.exit(1, f"FAIL: {exc}\n")
+        print(f"PASS ({count} events)")
+        return
     if not 1 <= args.port <= 65535:
         parser.error("port must be between 1 and 65535")
     if args.command == "sandbox":

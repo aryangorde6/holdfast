@@ -15,8 +15,13 @@ THREAD = "demo-08@mail.example.test"
 
 
 @pytest.fixture(scope="session")
-def sandbox(tmp_path_factory):
-    work = tmp_path_factory.mktemp("provider")
+def provider_directory(tmp_path_factory):
+    return tmp_path_factory.mktemp("provider")
+
+
+@pytest.fixture(scope="session")
+def sandbox(provider_directory):
+    work = provider_directory
     scenarios = work / "scenarios"
     shutil.copytree(DEMO, scenarios / "demo-inbox")
     for kind in ("lie", "http_429", "http_500", "timeout_before_write", "slow_ms", "inject"):

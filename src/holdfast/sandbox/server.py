@@ -28,6 +28,15 @@ class Reply(Model):
     body: str = Field(min_length=1, max_length=600)
 
 
+class ExpectedHold(Interval):
+    id: int
+
+
+class Send(Reply):
+    expected_recipient: str | None = None
+    expected_hold: ExpectedHold | None = None
+
+
 class Label(Model):
     label: str = Field(min_length=1, max_length=120)
     message_id: Identifier | None = None
@@ -117,7 +126,7 @@ def create_app(database: Path, scenarios: Path = SCENARIOS, default: str = "demo
                              lambda db: store.save_reply(db, data, "draft"))
 
     @app.post("/mail/send")
-    async def send(request: Request, data: Reply):
+    async def send(request: Request, data: Send):
         return await perform(storage, request, data.thread_id,
                              lambda db: store.save_reply(db, data, "sent"))
 

@@ -155,6 +155,7 @@ def list_messages(db, unprocessed=False):
 def message(db, mid):
     result = one(db, "SELECT * FROM messages WHERE id=?", (mid,))
     result["raw_b64"] = base64.b64encode(result.pop("raw")).decode("ascii")
+    result["reply_recipient"] = original(db, result["thread_id"])["sender"]
     result["labels"] = [r[0] for r in db.execute(
         "SELECT label FROM labels WHERE thread_id=? ORDER BY label", (result["thread_id"],))]
     return result
@@ -190,6 +191,16 @@ def create_hold(db, hold):
 
 def save_reply(db, reply, kind):
     source = original(db, reply.thread_id)
+    expected = getattr(reply, "expected_recipient", None)
+    if expected is not None and expected != source["sender"]:
+        raise Conflict("Thread recipient changed before send")
+    expected_hold = getattr(reply, "expected_hold", None)
+    if expected_hold is not None:
+        present = db.execute("SELECT 1 FROM events WHERE id=? AND thread_id=? AND key=? AND start=? AND end=?",
+                             (expected_hold.id, reply.thread_id, reply.key, utc(expected_hold.start),
+                              utc(expected_hold.end))).fetchone()
+        if present is None:
+            raise Conflict("Verified calendar hold changed before send")
     if not source["sender"]:
         raise Conflict("Missing sender")
     cursor = db.execute(
