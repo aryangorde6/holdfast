@@ -1,3 +1,4 @@
+import asyncio
 import multiprocessing
 import socket
 import time
@@ -7,6 +8,8 @@ from pathlib import Path
 import httpx
 import uvicorn
 
+from .agent.runner import run_inbox
+from .tools.registry import DeliveredMessage
 from .sandbox.scenario import SCENARIOS
 from .sandbox.server import create_app
 
@@ -44,3 +47,18 @@ def local_service(database: Path, scenario: str, scenarios=SCENARIOS):
             if proc.is_alive():
                 proc.kill()
                 proc.join()
+
+
+async def deliver_and_run(run, scenario, models, interval):
+    outcomes = []
+    async with httpx.AsyncClient(base_url=f"http://127.0.0.1:{run.port}", trust_env=False) as client:
+        for index, file in enumerate(scenario.emails):
+            if index and interval:
+                await asyncio.sleep(interval)
+            response = await client.post("/admin/deliver", content=file.read_bytes(),
+                                         headers={"Content-Type": "message/rfc822"})
+            response.raise_for_status()
+            # An explicit redelivery should exercise the duplicate path even for processed messages.
+            receipt = DeliveredMessage.model_validate(response.json())
+            outcomes.extend(await run_inbox(run, models, scenario.settings, delivered=[receipt]))
+    return outcomes

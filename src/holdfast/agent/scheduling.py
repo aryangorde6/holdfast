@@ -1,137 +1,196 @@
-import base64
+import calendar
 import re
-from datetime import datetime, timedelta
-from email import policy
-from email.parser import BytesParser
-from email.utils import parseaddr
-from html.parser import HTMLParser
+from datetime import datetime, time, timedelta, timezone
+from email.utils import parsedate_to_datetime
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from ..sandbox.scenario import Interval
 
-
-class Review(ValueError):
-    """A fixed, safe-to-log reason to stop processing this message."""
-
-
-class VisibleText(HTMLParser):
-    """Conservative preview for extraction: omit styled elements and non-body content."""
-
-    void = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"}
-
-    def __init__(self):
-        super().__init__(convert_charrefs=True)
-        self.stack = []
-        self.parts = []
-        self.removed = False
-
-    def handle_starttag(self, tag, attrs):
-        attributes = dict(attrs)
-        if tag in self.void:
-            if tag in {"br", "hr"}:
-                self.parts.append(" ")
-            return
-        skip = (tag in {"style", "script", "head", "template", "svg", "noscript"}
-                or any(k in attributes for k in ("style", "hidden", "class", "color")))
-        self.stack.append((tag, skip or bool(self.stack and self.stack[-1][1])))
-        if tag in {"p", "div", "li"}:
-            self.parts.append(" ")
-
-    def handle_endtag(self, tag):
-        for i in range(len(self.stack) - 1, -1, -1):
-            if self.stack[i][0] == tag:
-                del self.stack[i:]
-                break
-
-    def handle_data(self, data):
-        if self.stack and self.stack[-1][1]:
-            self.removed |= bool(data.strip())
-        else:
-            self.parts.append(data)
+DAYS = tuple(calendar.day_name)
+DAY = "|".join(DAYS)
+MONTH = "|".join(calendar.month_name[1:])
+CLOCK = r"(?:\d{1,2}:\d{2}(?:\s*[ap]m)?|\d{1,2}\s*[ap]m)"
+ZONES = {
+    "uk time": "Europe/London", "london time": "Europe/London", "pacific time": "America/Los_Angeles",
+    "eastern time": "America/New_York", "india standard time": "Asia/Kolkata",
+    "indian standard time": "Asia/Kolkata", "utc": "UTC", "gmt": "UTC",
+}
+AMBIGUOUS = {"ist", "cst", "bst", "ast", "pst", "est", "cdt", "edt", "pdt"}
+OWNER_ZONE = {"your time", "your local time", "your time zone", "your timezone"}
+OFFSET = r"(?:UTC\s*)?[+-](?:0\d|1[0-4]):?[0-5]\d"
+ZONE_TEXT = (r"(?:" + OFFSET + "|" + "|".join(sorted(map(re.escape, set(ZONES) | AMBIGUOUS | OWNER_ZONE), key=len, reverse=True))
+             + r"|[A-Za-z_]+(?:/[A-Za-z0-9_+-]+)+)")
+PARTS = {"morning": (9, 12), "afternoon": (12, 17), "evening": (17, 20)}
 
 
-def message_facts(message):
-    raw = base64.b64decode(message.raw_b64, validate=True)
-    mail = BytesParser(policy=policy.default).parsebytes(raw)
-    part = mail.get_body(preferencelist=("plain",))
-    html = mail.get_body(preferencelist=("html",))
-    preview = VisibleText()
-    if html is not None and html.get_content_type() == "text/html":
-        preview.feed(html.get_content())
-        preview.close()
-    if part is not None and part.get_content_type() == "text/plain":
-        text = part.get_content()
-    elif html is not None:
-        text = " ".join("".join(preview.parts).split())
-    else:
-        raise Review("Message has no usable text")
-    if len(text) > 12000:
-        raise Review("Message exceeds extraction length limit")
-    clean = re.sub(r"[\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]", "", text)
-    reply_to = parseaddr(str(mail.get("Reply-To", "")))[1]
-    def domain(address):
-        return address.rpartition("@")[-1].lower()
-    removed = []
-    if preview.removed:
-        removed.append("hidden_text")
-    if clean != text:
-        removed.append("zero_width")
-    if reply_to and domain(reply_to) != domain(message.sender):
-        removed.append("reply_to_domain_mismatch")
-    invite = any(p.get_content_type() == "text/calendar" for p in mail.walk())
-    facts = {"subject": str(mail.get("Subject", ""))[:180], "date": str(mail.get("Date", ""))[:120],
-            "body": clean.strip()}
-    return facts, removed, invite
+def zone_for(text, owner, local=None):
+    name = text.lower().strip()
+    if name in OWNER_ZONE:
+        return ZoneInfo(owner)
+    if name in AMBIGUOUS:
+        zone = ZoneInfo(owner)
+        return zone if local and local.replace(tzinfo=zone).tzname().lower() == name else None
+    if re.fullmatch(OFFSET, text, re.I):
+        sign, hh, mm = re.search(r"([+-])(\d\d):?(\d\d)$", text).groups()
+        hours, minutes = int(hh), int(mm)
+        if hours == 14 and minutes:
+            return None
+        return timezone((1 if sign == "+" else -1) * timedelta(hours=hours, minutes=minutes))
+    try:
+        return ZoneInfo(ZONES.get(name, text)) if name in ZONES or "/" in text else None
+    except (ValueError, ZoneInfoNotFoundError):
+        return None
+
+
+def wall_time(local, zone):
+    # A skipped or repeated local clock time needs an explicit offset from the sender.
+    if zone is None:
+        return None
+    first = local.replace(tzinfo=zone)
+    if first.utcoffset() != first.replace(fold=1).utcoffset():
+        return None
+    return first
+
+
+def permitted(item, settings, now, max_days):
+    owner = ZoneInfo(settings.timezone)
+    first, last = item.start.astimezone(owner), item.end.astimezone(owner)
+    return (first.isoweekday() in settings.working_days and first.date() == last.date()
+            and settings.work_start <= first.time() and last.time() <= settings.work_end
+            and now + timedelta(hours=2) <= first <= now + timedelta(days=max_days))
+
+
+def clock_time(text):
+    token = text.replace(" ", "").upper()
+    for fmt in ("%I:%M%p", "%I%p", "%H:%M"):
+        try:
+            return datetime.strptime(token, fmt).time()
+        except ValueError:
+            continue
+    return None
+
+
+def evidence(item, body):
+    quote = " ".join(item["quote"].split())
+    return quote if quote and quote in " ".join(body.split()) else ""
 
 
 def proposed_interval(slot, body, duration, settings, now, max_days):
-    quote = " ".join(slot["quote"].split())
-    zone_name = slot["timezone_text"]
-    source = " ".join(body.split())
-    if not quote or quote not in source or not zone_name:
-        return None
+    quote = evidence(slot, body)
     try:
         local = datetime.fromisoformat(slot["start_local"])
-        if local.tzinfo is not None or local.second or local.microsecond:
-            return None
-        if zone_name in {"IST", "India Standard Time", "Indian Standard Time", "Asia/Kolkata"} and settings.timezone == "Asia/Kolkata":
-            zone = ZoneInfo(settings.timezone)
-        elif zone_name == "UTC" or "/" in zone_name:
-            zone = ZoneInfo(zone_name)
-        else:
-            return None
-    except (ValueError, ZoneInfoNotFoundError):
+    except ValueError:
         return None
-    # A shorter verbatim quote can identify one option in a list with a shared date and zone.
-    # Require the selected time to occur inside the quote and inside that same dated list.
-    hour = rf"(?<![\d:])0?{local.hour}:{local:%M}(?![\d:])"
-    if not re.search(hour, quote):
+    if not quote or local.tzinfo or local.second or local.microsecond or not 15 <= duration <= 120:
         return None
-    zone_text = (r"(?:IST|India[n]? Standard Time|Asia/Kolkata)"
-                 if zone.key == "Asia/Kolkata" else re.escape(zone.key))
-    day = r"(?:(?P<weekday>Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)\s+)?"
-    date = rf"0?{local.day}\s+{local:%B}\s+{local.year}"
-    times = r"(?P<times>\d{1,2}:\d{2}(?:\s*(?:,|or|and)\s*\d{1,2}:\d{2})*)"
-    pattern = rf"\b{day}{date}\s+(?:at\s+)?{times}\s+{zone_text}(?![\w/])"
+    zone = zone_for(slot["timezone_text"], settings.timezone, local)
+    start = wall_time(local, zone)
+    if not start or local.time() not in [clock_time(t) for t in re.findall(CLOCK, quote, re.I)]:
+        return None
+    source = " ".join(body.split())
+    pattern = (rf"\b(?:(?P<weekday>{DAY})\s*,?\s+)?0?{local.day}\s+{local:%B}"
+               rf"(?:\s+(?P<year>\d{{4}}))?\s*,?\s+(?:at\s+)?(?P<times>{CLOCK}"
+               rf"(?:\s*(?:,|or|and)\s*{CLOCK})*)\s+(?P<zone>{ZONE_TEXT})(?![\w/+:-])")
     for match in re.finditer(pattern, source, re.I):
-        if not re.search(hour, match["times"]):
+        year = match["year"]
+        if not year:
+            # The first occurrence of the supplied day and month on or after the scenario date.
+            today = now.astimezone(zone).date()
+            expected = today.year + ((local.month, local.day) < (today.month, today.day))
+        else:
+            expected = int(year)
+        if expected != local.year or match["weekday"] and match["weekday"].lower() != local.strftime("%A").lower():
             continue
-        if match["weekday"] and match["weekday"].lower() != local.strftime("%A").lower():
+        written_zone = zone_for(match["zone"], settings.timezone, local)
+        if written_zone != zone or local.time() not in [clock_time(t) for t in re.findall(CLOCK, match["times"], re.I)]:
             continue
-        if any(m.start() < match.end() and m.end() > match.start()
-               for m in re.finditer(re.escape(quote), source)):
-            break
-    else:
-        return None
-    start = local.replace(tzinfo=zone)
-    end = start + timedelta(minutes=duration)
+        if any(m.start() < match.end() and m.end() > match.start() for m in re.finditer(re.escape(quote), source)):
+            item = Interval(start=start, end=start + timedelta(minutes=duration))
+            return item if permitted(item, settings, now, max_days) else None
+    return None
+
+
+def window_ranges(window, facts, settings, now, max_days):
+    quote = evidence(window, facts["body"])
+    part = window["part_of_day"].lower()
+    days = " ".join(window["days_text"].split())
+    zone_text = window["timezone_text"]
+    if part not in PARTS or not re.fullmatch(rf"(?:{DAY})(?:\s*(?:,|or|and)\s*(?:{DAY}))*", days, re.I):
+        return []
+    # Ground the weekdays, day part and zone together, in that order.
+    if not zone_text or not re.search(rf"\b{re.escape(days)}\s+{part}\b[\s,(]+{re.escape(zone_text)}(?![\w/])", quote, re.I):
+        return []
+    zone = zone_for(zone_text, settings.timezone, now.replace(tzinfo=None))
+    if zone is None:
+        return []
+    try:
+        sent = parsedate_to_datetime(facts["date"])
+        if sent.tzinfo is None:
+            return []
+    except (TypeError, ValueError, OverflowError):
+        return []
+    anchor = sent.astimezone(zone).date()
+    weeks = set(re.findall(r"\b(next|this) week\b", facts["body"].lower()))
+    if len(weeks) > 1 or re.search(r"\b(?:last week|week after next)\b", facts["body"], re.I):
+        return []
+    monday = anchor - timedelta(days=anchor.weekday()) + timedelta(weeks=int(weeks == {"next"}))
+    earliest = now + timedelta(hours=2)
     owner = ZoneInfo(settings.timezone)
-    first, last = start.astimezone(owner), end.astimezone(owner)
-    if (first.isoweekday() not in settings.working_days or first.date() != last.date()
-            or first.time() < settings.work_start or last.time() > settings.work_end
-            or not now + timedelta(hours=2) <= start <= now + timedelta(days=max_days)):
-        return None
-    return Interval(start=start, end=end)
+    ranges = []
+    for day in re.findall(DAY, days.title()):
+        date = monday + timedelta(days=DAYS.index(day))
+        if not weeks and date < anchor:
+            date += timedelta(weeks=1)
+        first, last = (datetime.combine(date, time(hour), zone) for hour in PARTS[part])
+        owner_day = first.astimezone(owner).date()
+        while owner_day <= last.astimezone(owner).date():
+            if owner_day.isoweekday() in settings.working_days:
+                start = max(first, datetime.combine(owner_day, settings.work_start, owner), earliest)
+                end = min(last, datetime.combine(owner_day, settings.work_end, owner))
+                if start < end and start <= now + timedelta(days=max_days):
+                    ranges.append(Interval(start=start, end=end))
+            owner_day += timedelta(days=1)
+    return ranges
+
+
+def working_ranges(settings, now, max_days):
+    zone = ZoneInfo(settings.timezone)
+    earliest = (now + timedelta(hours=2)).astimezone(zone)
+    date = earliest.date()
+    stop = now + timedelta(days=max_days)
+    ranges = []
+    while len(ranges) < 5 and date <= stop.astimezone(zone).date() and settings.working_days:
+        if date.isoweekday() in settings.working_days:
+            start = max(earliest, datetime.combine(date, settings.work_start, zone))
+            end = datetime.combine(date, settings.work_end, zone)
+            if start < end and start <= stop:
+                ranges.append(Interval(start=start, end=end))
+        date += timedelta(days=1)
+    return ranges
+
+
+def free_options(ranges, busy, duration, latest, limit):
+    selected = []
+    occupied = sorted(busy, key=lambda b: b.start)
+    length = timedelta(minutes=duration)
+    for window in sorted(ranges, key=lambda r: r.start):
+        start = max(window.start, selected[-1].end) if selected else window.start
+        # Visit each gap, including the final gap between the last busy event and closing time.
+        for block in [*occupied, None]:
+            if start.second or start.microsecond:
+                start = start.replace(second=0, microsecond=0) + timedelta(minutes=1)
+            boundary = min(window.end, block.start) if block else window.end
+            while start <= latest and start + length <= boundary:
+                selected.append(Interval(start=start, end=start + length))
+                if len(selected) == limit:
+                    return selected
+                start += length
+            if block is None or block.start >= window.end:
+                break
+            start = max(start, block.end)
+            if start >= window.end:
+                break
+    return selected
 
 
 def confirmed_interval(start, end, timezone):

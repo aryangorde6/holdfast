@@ -200,7 +200,12 @@ class SafetyRun:
         self._check()
         self._verified.pop((thread_id, key), None)
         expected = Booking(key=key, start=start, end=end)
-        event = await self.guarded_call("calendar.get_event", thread_id=thread_id, email_id=email_id, id=id)
+        try:
+            event = await self.guarded_call("calendar.get_event", thread_id=thread_id, email_id=email_id, id=id)
+        except ToolFailure as exc:
+            self.record("verify", thread_id=thread_id, tool="calendar.get_event", status="unavailable",
+                        input=expected.model_dump(mode="json"), reason=str(exc))
+            raise
         matches = (event.key, event.start, event.end) == (expected.key, expected.start, expected.end)
         self.record("verify", thread_id=thread_id, tool="calendar.get_event", status="ok" if matches else "mismatch",
                     input=expected.model_dump(mode="json"), output_summary=self._summary(event))

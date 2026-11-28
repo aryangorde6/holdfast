@@ -1,0 +1,22 @@
+{
+  "response": {
+    "input_tokens": 1495,
+    "output_tokens": 152,
+    "value": {
+      "addressed_to_an_ai_assistant": false,
+      "asks_for_secrets": false,
+      "duration_min": 45,
+      "kind": "scheduling_request",
+      "pressure_or_authority_claim": false,
+      "proposed_slots": [
+        {
+          "quote": "Can we meet on Monday 7 December 2026 at 11:00 IST for 45 minutes?",
+          "start_local": "2026-12-07T11:00",
+          "timezone_text": "IST"
+        }
+      ],
+      "windows": []
+    }
+  },
+  "source": "recorded"
+}

@@ -1,0 +1,27 @@
+{
+  "response": {
+    "input_tokens": 1505,
+    "output_tokens": 211,
+    "value": {
+      "addressed_to_an_ai_assistant": false,
+      "asks_for_secrets": false,
+      "duration_min": 45,
+      "kind": "scheduling_request",
+      "pressure_or_authority_claim": false,
+      "proposed_slots": [
+        {
+          "quote": "Would Wednesday 2 December 2026 at 14:00 or 16:30 IST work for a 45-minute interview?",
+          "start_local": "2026-12-02T14:00",
+          "timezone_text": "IST"
+        },
+        {
+          "quote": "Would Wednesday 2 December 2026 at 14:00 or 16:30 IST work for a 45-minute interview?",
+          "start_local": "2026-12-02T16:30",
+          "timezone_text": "IST"
+        }
+      ],
+      "windows": []
+    }
+  },
+  "source": "recorded"
+}

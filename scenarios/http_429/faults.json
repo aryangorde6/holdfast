@@ -1,0 +1,8 @@
+[
+  {
+    "endpoint": "POST /calendar/holds",
+    "thread_id": "demo-01@mail.example.test",
+    "kind": "http_429",
+    "retry_after": 1
+  }
+]

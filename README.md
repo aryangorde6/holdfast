@@ -10,20 +10,21 @@ With Python 3.11 or newer, run these commands from the checkout.
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install -r requirements.txt
-python -m holdfast demo --scenario happy
-python -m holdfast demo --scenario happy
+python -m holdfast demo
 python -m holdfast verify
 ```
 
-The first run books the Northwind interview on 3 December 2026 at 11:00–11:45 IST and prints `BOOKED_AND_REPLIED`. The second prints `SKIPPED_DUPLICATE`. Both use the same database in `.holdfast/demo/happy/`. Each prints its trace path. The demo starts and stops its own loopback HTTP service.
+The demo delivers nine synthetic emails to a loopback HTTP service, prints each outcome and checks the audit trace against the final SQLite calendar and outbox. With the default settings it produces five verified holds and eight replies. Two replies ask for clarification, one offers two available times, and the newsletter gets a label only. Each completed full demo can be run again with a fresh calendar. An interrupted demo keeps its database for recovery.
 
-Mock mode costs $0 and needs no keys. It replays two recorded provider responses for the happy email. The inbox, free/busy check, decisions, calendar writes, verification and outbox run locally on every fresh booking. A missing recording sends the message to human review.
+Run `python -m holdfast demo --scenario happy` twice to check redelivery. The first run books 3 December 2026 at 11:00–11:45 IST. The second prints `SKIPPED_DUPLICATE`. This scenario retains its database in `.holdfast/demo/happy/`. Standalone `verify` checks the latest demo.
+
+Mock mode costs $0 and needs no keys. It replays recorded extractions for all nine emails and recorded confirmations for exact-time bookings. The inbox, free/busy check, decisions, calendar writes, verification and outbox run locally on every fresh booking. A missing recording sends the message to human review.
 
 ## Live model settings
 
 Install `requirements-live.txt` in the same environment to enable the two optional adapters. Set `LLM_MODE=live` in the ignored `.env`. For `LLM_PROVIDER=bedrock`, set `BEDROCK_MODEL_ID` to the inference profile ID and use an AWS profile with model invocation access. The region defaults to `us-east-1`. For `LLM_PROVIDER=secondary`, set `SECONDARY_MODEL` and `SECONDARY_API_KEY`. Put the active model’s rates in `INPUT_USD_PER_MILLION` and `OUTPUT_USD_PER_MILLION`. The default projected usage cap is $0.05 per run.
 
-Live mode sends synthetic scheduling text to the selected provider. Compose receives only the verified interval. `LLM_MODE=record` also saves responses for future offline runs under `fixtures/llm/`. Reserve this mode for synthetic mail. The current booking path supports explicit dates and times. Time windows, alternative suggestions and calendar attachment validation are pending.
+Live mode sends synthetic scheduling text to the selected provider. Compose receives only the verified interval. `LLM_MODE=record` also saves responses for future offline runs under `fixtures/llm/`. Reserve this mode for synthetic mail. For a time chosen from a window or calendar invite, the agent formats the verified interval directly. It checks single-event invites against the email body, asks about ambiguous dates or zones, and proposes two free times when all offered slots are busy. A reschedule on a completed thread needs human review.
 
 ## Run the sandbox
 
@@ -42,11 +43,20 @@ In a second terminal, activate the same environment and load the nine synthetic 
 python -m holdfast deliver scenarios/demo-inbox
 ```
 
-Use `python -m holdfast run --once` to process one batch or `python -m holdfast run` to poll. Use `python -m holdfast verify --port 8025` to check this service and its traces. Run one scheduling process per workspace. The nine-message inbox exercises the work in progress; the happy demo is the verified offline example.
+Use `python -m holdfast run --once` to process one batch or `python -m holdfast run` to poll. Use `python -m holdfast verify --port 8025` to check this service and its traces. Run one scheduling process per workspace.
 
 The sandbox listens on `127.0.0.1:8025`. Open `http://127.0.0.1:8025/admin/state` to inspect the inbox, calendar, drafts and outbox. The clock starts at 09:00 IST on 1 December 2026 and stays frozen. Restarting preserves the SQLite database in `.holdfast/`. Repeating delivery skips existing message IDs.
 
 Run `python -m pytest -q` for the acceptance tests, including the real HTTP timeout after a calendar write. This sandbox runs offline after setup and costs $0 per run.
+
+## Reproduce a failure
+
+- `python -m holdfast demo --scenario lie` simulates a calendar that reports success and stores nothing. The agent sends no reply and records `NEEDS_HUMAN`.
+- `python -m holdfast demo --scenario http_429` waits for the provider’s retry interval and finishes one booking.
+- `python -m holdfast demo --scenario timeout-after-write` recovers the committed hold by key after the client times out.
+- `python -m holdfast demo --scenario kill-mid-write` delays the first hold write. From another terminal, run `python -m holdfast kill` during the pending write, then `python -m holdfast resume` and repeat the same demo command to finish the booking.
+
+The individual email scenarios also include `busy-first`, `missing-zone`, `weekday-mismatch`, `all-busy`, `hidden-html`, `newsletter` and `uk-window`. Run `python -m pytest -q tests/scenarios` to exercise them and the negative control that disables reconciliation for one test.
 
 ## Safety controls
 

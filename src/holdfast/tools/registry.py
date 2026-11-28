@@ -41,9 +41,16 @@ class Clock(Model):
     now: AwareDatetime
 
 
-class MessageSummary(Model):
+class ThreadMessage(Model):
     id: TextId
     thread_id: TextId
+
+
+class DeliveredMessage(ThreadMessage):
+    inserted: bool
+
+
+class MessageSummary(ThreadMessage):
     sender: str
     subject: str
     processed: Literal[0, 1]

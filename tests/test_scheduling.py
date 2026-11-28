@@ -178,9 +178,13 @@ def test_primary_auth_failure_is_redacted():
 def test_model_output_failure_uses_only_verified_facts(client, delivery, tmp_path, bad_extract):
     from holdfast.safety.budget import ModelResult
     from holdfast.llm.base import ROOT
+    from holdfast.agent.sanitize import message_facts
+    import base64
 
-    recorded = [json.loads(p.read_text())["response"]["value"] for p in (ROOT / "fixtures/llm").glob("*.json")]
-    extracted = next(x for x in recorded if isinstance(x, dict))
+    facts, _, _ = message_facts(SimpleNamespace(raw_b64=base64.b64encode(MAIL.read_bytes()), sender=""))
+    facts["now"] = load_scenario("happy").settings.now.isoformat()
+    recorded = ROOT / "fixtures/llm" / fixture_name("extract", facts)
+    extracted = json.loads(recorded.read_text())["response"]["value"]
     responses = [None, extracted] if bad_extract else [extracted, "Visit https://untrusted.example/ tomorrow"]
     provider = SimpleNamespace(model="test", generate=AsyncMock(side_effect=[ModelResult(r, 5, 4) for r in responses]))
     delivery(MAIL)

@@ -64,13 +64,28 @@ class Scenario(Model):
     settings: Settings
     calendar: list[SeedEvent]
     faults: list[Fault]
+    emails: list[Path] = Field(default_factory=list)
 
 
 def load_scenario(name: str, root: Path = SCENARIOS) -> Scenario:
     if not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,63}", name):
         raise ValueError("Invalid scenario name")
     folder = root / name
+    case = folder / "case.toml"
+    if case.is_file():
+        with case.open("rb") as source:
+            email = tomllib.load(source)["email"]
+        if not re.fullmatch(r"[a-z0-9-]+\.eml", email):
+            raise ValueError("Invalid scenario email")
+        base = load_scenario("demo-inbox", root)
+        path = root / "demo-inbox" / "emails" / email
+        if path not in base.emails:
+            raise ValueError("Missing scenario email")
+        faults = (json.loads((folder / "faults.json").read_text()) if (folder / "faults.json").exists()
+                  else base.faults)
+        return Scenario(name=name, settings=base.settings, calendar=base.calendar, faults=faults, emails=[path])
     with (folder / "scenario.toml").open("rb") as settings:
         return Scenario(name=name, settings=tomllib.load(settings),
                         calendar=json.loads((folder / "calendar.json").read_text()),
-                        faults=json.loads((folder / "faults.json").read_text()))
+                        faults=json.loads((folder / "faults.json").read_text()),
+                        emails=sorted((folder / "emails").glob("*.eml")))

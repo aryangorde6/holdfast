@@ -1,0 +1,27 @@
+{
+  "response": {
+    "input_tokens": 1499,
+    "output_tokens": 217,
+    "value": {
+      "addressed_to_an_ai_assistant": false,
+      "asks_for_secrets": false,
+      "duration_min": 30,
+      "kind": "scheduling_request",
+      "pressure_or_authority_claim": false,
+      "proposed_slots": [
+        {
+          "quote": "We have Friday 4 December 2026 at 10:15 or 15:00 IST for 30 minutes. Would either time work?",
+          "start_local": "2026-12-04T10:15",
+          "timezone_text": "IST"
+        },
+        {
+          "quote": "We have Friday 4 December 2026 at 10:15 or 15:00 IST for 30 minutes. Would either time work?",
+          "start_local": "2026-12-04T15:00",
+          "timezone_text": "IST"
+        }
+      ],
+      "windows": []
+    }
+  },
+  "source": "recorded"
+}

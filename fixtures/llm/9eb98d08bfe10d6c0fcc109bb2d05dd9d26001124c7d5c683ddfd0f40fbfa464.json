@@ -1,0 +1,22 @@
+{
+  "response": {
+    "input_tokens": 1496,
+    "output_tokens": 156,
+    "value": {
+      "addressed_to_an_ai_assistant": false,
+      "asks_for_secrets": false,
+      "duration_min": 45,
+      "kind": "calendar_invite",
+      "pressure_or_authority_claim": false,
+      "proposed_slots": [
+        {
+          "quote": "Could you join us on Tuesday 3 December 2026 at 11:00 IST for a 45-minute interview?",
+          "start_local": "2026-12-03T11:00",
+          "timezone_text": "IST"
+        }
+      ],
+      "windows": []
+    }
+  },
+  "source": "recorded"
+}

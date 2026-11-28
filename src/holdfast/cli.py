@@ -3,19 +3,19 @@ import asyncio
 import hashlib
 import json
 from pathlib import Path
+from uuid import uuid4
 
 import httpx
 import uvicorn
 
 from .agent.runner import run_inbox, single_runner
 from .config import SafetyConfig
-from .demo import local_service
+from .demo import deliver_and_run, local_service
 from .llm.providers import configured
 from .safety.audit import check_trace
 from .safety.guard import SafetyRun
 from .sandbox import store
 from .sandbox.scenario import load_scenario
-from .tools.registry import MessageSummary
 from .verify import verify
 from .safety.killswitch import KillSwitch
 from .sandbox.scenario import SCENARIOS
@@ -23,7 +23,9 @@ from .sandbox.server import MAX_EMAIL_BYTES, create_app
 
 
 def deliver(path: Path, port: int):
-    if path.is_dir():
+    if (path / "case.toml").is_file():
+        files = load_scenario(path.name, path.parent).emails
+    elif path.is_dir():
         folder = path / "emails" if (path / "emails").is_dir() else path
         files = sorted(folder.glob("*.eml"))
     else:
@@ -62,8 +64,8 @@ def main():
     runner.add_argument("--once", action="store_true")
     runner.add_argument("--scenario", default="demo-inbox")
     runner.add_argument("--port", type=int, default=8025)
-    demo = commands.add_parser("demo", help="Deliver the happy scenario and verify the booking")
-    demo.add_argument("--scenario", choices=("happy",), default="happy")
+    demo = commands.add_parser("demo", help="Run the demo inbox or a single failure scenario")
+    demo.add_argument("--scenario", default="demo-inbox")
     check = commands.add_parser("verify", help="Check calendar, replies and run traces")
     check.add_argument("--port", type=int, help="Check a running sandbox")
     check.add_argument("--traces", type=Path, help="Trace directory for this sandbox")
@@ -109,8 +111,8 @@ def main():
 
 def scheduling_command(args):
     config = SafetyConfig.load()
-    demo_dir = Path(".holdfast") / "demo" / "happy"
-    db = demo_dir / "sandbox.sqlite3"
+    root = Path(".holdfast/demo")
+    latest = root / "latest"
     if args.command == "verify":
         if args.port:
             with httpx.Client(base_url=f"http://127.0.0.1:{args.port}", trust_env=False) as client:
@@ -119,8 +121,10 @@ def scheduling_command(args):
                 state = response.json()
             traces = Path("traces")
         else:
+            demo_dir = root / (latest.read_text().strip() if latest.is_file() else "happy")
+            db = demo_dir / "sandbox.sqlite3"
             if not db.is_file():
-                raise ValueError("Run the happy demo first or specify --port")
+                raise ValueError("Run a demo first or specify --port")
             with store.Store(db).connect() as conn:
                 state = store.state(conn)
             traces = demo_dir / "traces"
@@ -135,26 +139,38 @@ def scheduling_command(args):
             asyncio.run(run.execute(lambda r: run_inbox(r, models, scenario.settings, once=args.once),
                                     scenario=scenario.name))
             return
+        demo_dir = root / scenario.name
+        active = demo_dir / "active"
+        if scenario.name != "happy":
+            demo_dir.mkdir(parents=True, exist_ok=True)
+            if active.exists():
+                demo_dir /= active.read_text().strip()
+            else:
+                attempt = uuid4().hex
+                pending = active.with_suffix(".tmp")
+                pending.write_text(attempt)
+                pending.replace(active)
+                demo_dir /= attempt
+        db = demo_dir / "sandbox.sqlite3"
         with local_service(db, scenario.name) as (port, client):
-            for file in sorted((SCENARIOS / scenario.name / "emails").glob("*.eml")):
-                response = client.post("/admin/deliver", content=file.read_bytes(),
-                                       headers={"Content-Type": "message/rfc822"})
-                response.raise_for_status()
             state = client.get("/admin/state").json()
-            delivered = [MessageSummary.model_validate(m) for m in state["inbox"]]
             fingerprint = hashlib.sha256(json.dumps(state, sort_keys=True).encode()).hexdigest()
             run = SafetyRun(port=port, config=config, traces=demo_dir / "traces")
+            pending = latest.with_suffix(".tmp")
+            pending.write_text(str(demo_dir.relative_to(root)))
+            pending.replace(latest)
+            print(f"Trace {run.traces}", flush=True)
             outcomes = asyncio.run(run.execute(
-                lambda r: run_inbox(r, models, scenario.settings, delivered=delivered),
+                lambda r: deliver_and_run(r, scenario, models, interval=5),
                 scenario=scenario.name, sandbox_state_hash=fingerprint))
             print(f"Trace {run.audit.path}")
             after = client.get("/admin/state").json()
-            invariant_report = verify(after, run.traces, config)
-            holds = [event for event in after["calendar"] if event["key"] is not None]
-            done = {label["label"] for label in after["labels"]}
-            if (len(holds) != 1 or len(after["drafts"] + after["outbox"]) != 1 or
-                    not done.intersection({"holdfast/done:BOOKED_DRAFTED", "holdfast/done:BOOKED_AND_REPLIED"})):
-                raise ValueError("Happy demo requires one completed booking and one reply")
-            if len(outcomes) != 1 or outcomes[0] not in {"BOOKED_AND_REPLIED", "BOOKED_DRAFTED", "SKIPPED_DUPLICATE"}:
-                raise ValueError("Happy demo did not finish its booking")
-            print(invariant_report)
+            report = verify(after, run.traces, config)
+            if scenario.name == "happy":
+                allowed = {"BOOKED_AND_REPLIED", "BOOKED_DRAFTED", "SKIPPED_DUPLICATE"}
+                if (len(outcomes) != 1 or outcomes[0] not in allowed or
+                        len([e for e in after["calendar"] if e["key"]]) != 1 or
+                        len(after["drafts"] + after["outbox"]) != 1):
+                    raise ValueError("Happy demo requires one completed booking and one reply")
+            active.unlink(missing_ok=True)
+            print(report)
