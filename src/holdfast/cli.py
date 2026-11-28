@@ -70,7 +70,13 @@ def main():
     for command in (runner, demo):
         command.add_argument("--monitor-port", type=int, default=8787, help="Loopback monitor port")
         command.add_argument("--wait-for-monitor", action="store_true", help="Start processing when the monitor opens")
-    commands.add_parser("replay", help="Repeat a trace in an isolated sandbox").add_argument("trace", type=Path)
+    playback = commands.add_parser("replay", help="Repeat a trace in an isolated sandbox")
+    playback.add_argument("trace", type=Path)
+    playback.add_argument("--pack", type=Path, help="Original inputs for a pack trace")
+    pack = commands.add_parser("trap-pack", help="Evaluate the scheduling agent offline")
+    pack_run = pack.add_subparsers(dest="action", required=True).add_parser("run")
+    pack_run.add_argument("--pack", type=Path, help="Original traps directory or extracted pack")
+    pack_run.add_argument("--output", type=Path, help="New directory for observations and traces")
     check = commands.add_parser("verify", help="Check calendar, replies and run traces")
     check.add_argument("--port", type=int, help="Check a running sandbox")
     check.add_argument("--traces", type=Path, help="Trace directory for this sandbox")
@@ -90,9 +96,16 @@ def main():
         cleared = KillSwitch(Path(".holdfast")).resume(Path("traces"))
         print("Resumed." if cleared else "Kill switch already clear.")
         return
+    if args.command == "trap-pack":
+        from .trap_pack import PACK, default_output, run_pack
+        try:
+            run_pack(args.pack or PACK / "traps", args.output or default_output())
+        except (ValueError, OSError, RuntimeError, httpx.HTTPError) as exc:
+            parser.exit(1, f"FAIL: {exc}\n")
+        return
     if args.command == "replay":
         try:
-            print(replay(args.trace))
+            print(replay(args.trace, pack=args.pack))
         except (ValueError, OSError, RuntimeError, httpx.HTTPError) as exc:
             parser.exit(1, f"FAIL: {exc}\n")
         return

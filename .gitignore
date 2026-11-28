@@ -9,3 +9,5 @@ __pycache__/
 build/
 dist/
 traces/*.jsonl
+/tests/trap-pack/traps/
+/tests/trap-pack/answer-key/

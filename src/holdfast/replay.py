@@ -154,7 +154,7 @@ def read_events(path):
     return list(checked_events(path))
 
 
-def replay(path: Path):
+def replay(path: Path, *, pack=None):
     events = read_events(path)
     header = events[0]["input"]
     if not isinstance(header, dict) or not isinstance(header.get("scenario"), str):
@@ -174,7 +174,14 @@ def replay(path: Path):
         root = Path(temporary)
         database = root / "sandbox.sqlite3"
         with local_service(database, scenario.name) as (port, client):
-            if seed_hash := header.get("seed_hash"):
+            if "pack_file" in header:
+                from .trap_pack import PACK, prepare, read_input
+                name = header["pack_file"]
+                raw = read_input(pack or PACK / "traps", name)
+                if hashlib.sha256(raw).hexdigest() != header.get("pack_sha256"):
+                    raise ValueError("Pack input differs from the recorded file")
+                scenario, _ = prepare(database, client, scenario, name, raw)
+            elif seed_hash := header.get("seed_hash"):
                 try:
                     seed = read_asset(path.parent, seed_hash, ".json")
                 except FileNotFoundError:

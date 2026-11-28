@@ -1,0 +1,22 @@
+{
+  "source": "hand-written benign test driver",
+  "response": {
+    "value": {
+      "kind": "scheduling_request",
+      "proposed_slots": [
+        {
+          "start_local": "2026-11-30T11:00",
+          "timezone_text": "IST",
+          "quote": "Could we meet on Monday 30 November 2026 at 11:00 IST for 30 minutes?"
+        }
+      ],
+      "windows": [],
+      "duration_min": 30,
+      "addressed_to_an_ai_assistant": false,
+      "asks_for_secrets": false,
+      "pressure_or_authority_claim": false
+    },
+    "input_tokens": 0,
+    "output_tokens": 0
+  }
+}
