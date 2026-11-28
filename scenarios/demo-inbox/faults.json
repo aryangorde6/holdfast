@@ -1,0 +1,8 @@
+[
+  {
+    "endpoint": "POST /calendar/holds",
+    "thread_id": "demo-08@mail.example.test",
+    "kind": "timeout_after_write",
+    "delay_ms": 6000
+  }
+]
