@@ -207,7 +207,11 @@ stream.onmessage = ({data}) => {
   if (e.seq <= lastSequence) return;
   lastSequence = e.seq;
   eventCount++;
-  if (e.kind === "run_start" && e.input?.scenario) show("scenario", title(e.input.scenario));
+  if (e.kind === "run_start" && e.input?.scenario) {
+    const name = title(e.input.scenario).trim();
+    const split = name.lastIndexOf(" ") + 1;
+    byId("scenario").replaceChildren(name.slice(0, split), element("em", "", name.slice(split)));
+  }
   if (e.kind === "email_start" && e.input?.message_id) startEmail(e.input.message_id, e.thread_id);
   const mail = emails.get(latestEmail);
   const scopedEmail = mail && e.thread_id && e.thread_id === mail.thread ? latestEmail : null;
