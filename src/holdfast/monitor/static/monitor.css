@@ -155,6 +155,7 @@ h1 em { color: #08bf47; font-weight: inherit; }
 .event { display: grid; grid-template-columns: 5rem 6.5rem minmax(0, 1fr); align-items: baseline; gap: clamp(10px, 2vw, 28px); padding: 16px 0; }
 .event + .event { border-top: 1px solid #222; }
 .event time { color: var(--muted); font-size: .76rem; }
+.event-number { display: block; margin-top: .25rem; font-size: .72rem; }
 .tag { font-size: .88rem; color: var(--muted); }
 .event strong { display: block; font-size: 1.02rem; line-height: 1.35; font-weight: 550; }
 .event div { overflow-wrap: anywhere; }

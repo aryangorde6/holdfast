@@ -3,12 +3,15 @@ import json
 import secrets
 import socket
 from contextlib import asynccontextmanager, nullcontext
+from html import escape
 from pathlib import Path
 
 import uvicorn
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse, Response, StreamingResponse
 from starlette.middleware.trustedhost import TrustedHostMiddleware
+
+from ..safety.audit import checked_events
 
 STATIC = Path(__file__).with_name("static")
 
@@ -19,10 +22,15 @@ class MonitorServer(uvicorn.Server):
         return nullcontext()
 
 
-def create_monitor(run, connected):
+def create_monitor(run, connected, recording=None):
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1"])
-    token = secrets.token_urlsafe(32)
+    token = secrets.token_urlsafe(32) if recording is None else ""
+
+    def current_id():
+        if recording is not None:
+            return recording[0]["run_id"]
+        return run.audit.run_id if run.audit is not None else None
 
     @app.middleware("http")
     async def headers(request, next_handler):
@@ -37,9 +45,12 @@ def create_monitor(run, connected):
 
     @app.get("/", response_class=HTMLResponse)
     async def page():
-        if run.audit is None:
+        run_id = current_id()
+        if run_id is None:
             raise HTTPException(503, "Run is starting")
-        return (STATIC / "index.html").read_text().replace("__TOKEN__", token).replace("__RUN__", run.audit.run_id)
+        page = (STATIC / "index.html").read_text()
+        return (page.replace("__TOKEN__", token).replace("__MODE__", "recorded" if recording is not None else "live")
+                .replace("__RUN__", escape(run_id, quote=True)))
 
     @app.get("/monitor.js")
     async def script():
@@ -55,6 +66,8 @@ def create_monitor(run, connected):
 
     @app.post("/kill", status_code=202)
     async def kill(request: Request):
+        if recording is not None:
+            raise HTTPException(409, "Recorded run is read-only")
         origin = request.headers.get("origin")
         if origin is not None and origin != str(request.base_url).rstrip("/"):
             raise HTTPException(403, "Cross-origin write refused")
@@ -67,7 +80,7 @@ def create_monitor(run, connected):
 
     @app.get("/events/{run_id}")
     async def events(run_id: str, request: Request):
-        if run.audit is None or run_id != run.audit.run_id:
+        if run_id != current_id():
             raise HTTPException(404, "Run unavailable")
         cursor = request.headers.get("last-event-id", "0")
         if not cursor.isascii() or not cursor.isdecimal() or len(cursor) > 16:
@@ -75,6 +88,10 @@ def create_monitor(run, connected):
         since = int(cursor)
 
         async def stream():
+            if recording is not None:
+                for event in recording[since:]:
+                    yield f"id: {event['seq']}\ndata: {json.dumps(event)}\n\n"
+                return
             with run.audit.path.open(encoding="utf-8") as source:
                 connected.set()
                 while True:
@@ -94,13 +111,13 @@ def create_monitor(run, connected):
 
 
 @asynccontextmanager
-async def monitor(run, port):
+async def monitor(run, port, *, recording=None):
     connected = asyncio.Event()
     with socket.socket() as sock:
         sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         sock.bind(("127.0.0.1", port))
         sock.listen()
-        app = create_monitor(run, connected)
+        app = create_monitor(run, connected, recording)
         server = MonitorServer(uvicorn.Config(app, log_level="error", access_log=False, ws="none",
                                                proxy_headers=False, lifespan="off", timeout_graceful_shutdown=2))
         task = asyncio.create_task(server.serve(sockets=[sock]))
@@ -115,3 +132,12 @@ async def monitor(run, port):
         finally:
             server.should_exit = True
             await task
+
+
+async def inspect_trace(path, port):
+    if not 0 <= port <= 65535:
+        raise ValueError("Monitor port must be between 0 and 65535")
+    # Serve exactly the snapshot whose hash chain was checked, even if the file changes.
+    recording = list(checked_events(path))
+    async with monitor(None, port, recording=recording):
+        await asyncio.Event().wait()

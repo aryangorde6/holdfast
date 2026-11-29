@@ -2,6 +2,8 @@
 
 Holdfast turns a scheduling email into a private calendar hold and a reply to the original sender. It checks the local calendar, reads the hold back and sends the confirmation to a SQLite outbox.
 
+**[Watch the 1 min 58 sec demo](demo/holdfast.mp4)**. Nine emails arrive unattended. At 1:17, the eighth email’s trace shows how Holdfast recovered a saved booking after a timeout. At 1:32, a separate run shows the operator stopping a pending write and resuming to one hold and one reply. The video includes English captions.
+
 ## Run the scheduling demo
 
 Clone the repository, enter its root directory, and run these commands with Python 3.11 or newer. The default demo requires no credentials.
@@ -41,6 +43,14 @@ Mock mode costs $0 and needs no keys. It replays recorded extractions for all ni
 **Scope.** Holdfast handles English scheduling mail for one calendar. It writes to a local sandbox. Rescheduling an existing interview requires human review. There is no real mail or calendar adapter. [Architecture and permissions](AGENT.md) · [Safety checks and limitations](SAFETY.md)
 
 ## Watch and replay a run
+
+To inspect the exact run in the video after installing the project, run the following command and open the printed local address. This view checks the audit chain and displays its events without credentials or model calls. Press Ctrl+C to close it.
+
+```sh
+python -m holdfast inspect traces/filmed-run/inbox/17b8b9f24c4a4107ab6b8b426a2cd77f.jsonl
+```
+
+Select **demo-08** in the inbox. Its timeline records the write timeout at event 206, one existing hold at 209, successful read-back at 212 and a successful reply at 219. The filmed inbox cost an estimated $0.0081887. All three filmed runs together cost an estimated $0.0102648. [Inbox audit](traces/filmed-run/inbox/17b8b9f24c4a4107ab6b8b426a2cd77f.jsonl) · [Stop and resume audits](traces/filmed-run/kill-resume)
 
 Open `http://127.0.0.1:8787` while `demo` or `run` is active. The dashboard shows email outcomes, confirmed bookings, model calls, cost and remaining budgets. Each bar in **Trace activity** counts events in an equal slice of the displayed time range.
 

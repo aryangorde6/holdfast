@@ -34,6 +34,13 @@ const emails = new Map();
 const filters = document.querySelectorAll("[data-filter]");
 const bins = Array.from({length: 48}, () => byId("plot").appendChild(document.createElement("i")));
 const runId = meta("run-id");
+const recorded = meta("run-mode") === "recorded";
+if (recorded) {
+  byId("kill").hidden = true;
+  document.querySelector(".environment").textContent = "Recorded scheduling run";
+  document.querySelector(".control-link").textContent = "Run details";
+  byId("controls").setAttribute("aria-label", "Run details");
+}
 const stream = new EventSource("/events/" + runId);
 show("run-id", "Run " + runId.slice(0, 8));
 byId("run-id").title = runId;
@@ -231,6 +238,7 @@ function rowFor(e, attention) {
   const time = document.createElement("time");
   time.dateTime = e.ts;
   time.textContent = clock.format(new Date(e.ts));
+  time.append(element("span", "event-number", "#" + e.seq));
   const tag = element("span", "tag", kindLabels[e.kind] || title(e.kind));
   if (attention) tag.dataset.tone = "alert";
   else if (e.kind === "outcome") tag.dataset.tone = outcomeTone(e.decision);
@@ -247,8 +255,10 @@ function rowFor(e, attention) {
   main.append(element("strong", "", headline));
   const output = e.output_summary;
   const interval = output?.start && output?.end ? output.start + " → " + output.end : null;
+  const recovered = e.kind === "reconcile" && e.tool === "calendar.create_hold" && Number.isInteger(output?.count)
+    ? plural(output.count, "existing hold") + " found by booking key" : null;
   const detail = [typeof e.step === "string" && e.step !== headline && e.step, e.reason,
-    output?.signals?.join(", "), interval].filter(Boolean).join(" · ");
+    output?.signals?.join(", "), interval, recovered].filter(Boolean).join(" · ");
   if (detail) main.append(element("span", "detail", detail));
   row.append(time, tag, main);
   return row;
@@ -321,7 +331,7 @@ stream.onmessage = ({data}) => {
     setStatus(runStatus(e.status), e.status === "ok" ? "good" : "alert");
     show("email-label", "Last email");
     if (mail && !mail.outcome) mail.state.textContent = "No recorded outcome";
-  } else if (!stopping) {
+  } else if (!stopping && !recorded) {
     setStatus("Live", "good");
     byId("kill").disabled = false;
   }

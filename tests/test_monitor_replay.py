@@ -77,6 +77,32 @@ def test_monitor_scopes_controls_and_resumes_stream(tmp_path):
     asyncio.run(check())
 
 
+def test_inspect_opens_completed_trace_read_only(tmp_path):
+    audit = Audit(tmp_path)
+    audit.event("run_start", input={"scenario": "happy"})
+    audit.event("run_end", status="ok")
+    audit.close()
+    process = subprocess.Popen(
+        [sys.executable, "-m", "holdfast", "inspect", str(audit.path), "--monitor-port", "0"],
+        cwd=tmp_path, stdout=subprocess.PIPE, text=True)
+    try:
+        address = process.stdout.readline().strip().removeprefix("Monitor ")
+        with httpx.Client(base_url=address, trust_env=False, timeout=3) as client:
+            page = client.get("/")
+            assert 'name="run-mode" content="recorded"' in page.text
+            assert 'name="run-token" content=""' in page.text
+            assert client.post("/kill").status_code == 409
+            audit.path.write_text("{}\n")
+            events = client.get("/events/" + audit.run_id, headers={"Last-Event-ID": "1"})
+            assert [s for s in events.text.splitlines() if s.startswith("id:")] == ["id: 2"]
+            assert '"kind": "run_end"' in events.text
+    finally:
+        process.terminate()
+        process.wait(timeout=5)
+    invalid = cli(tmp_path, "inspect", str(audit.path), "--monitor-port", "0")
+    assert invalid.returncode == 1 and "Invalid audit record" in invalid.stderr
+
+
 @pytest.mark.parametrize("scenario,committed", [("kill-mid-write", 0), ("timeout-after-write", 1)])
 def test_monitor_kill_then_resume_on_either_side_of_commit(tmp_path, scenario, committed):
     process = subprocess.Popen(

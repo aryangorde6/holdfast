@@ -10,7 +10,7 @@ from .agent.runner import run_inbox, single_runner
 from .config import SafetyConfig
 from .demo import deliver_and_run, local_service
 from .llm.providers import configured
-from .monitor.server import monitor
+from .monitor.server import inspect_trace, monitor
 from .replay import replay
 from .sandbox.checkpoint import save_asset, scenario_fingerprint, seed_bytes, state_fingerprint
 from .safety.audit import check_trace
@@ -73,6 +73,9 @@ def main():
     playback = commands.add_parser("replay", help="Repeat a trace in an isolated sandbox")
     playback.add_argument("trace", type=Path)
     playback.add_argument("--pack", type=Path, help="Original inputs for a pack trace")
+    inspector = commands.add_parser("inspect", help="Open a completed audit trace in a read-only local monitor")
+    inspector.add_argument("trace", type=Path)
+    inspector.add_argument("--monitor-port", type=int, default=8787)
     pack = commands.add_parser("trap-pack", help="Evaluate the scheduling agent on pinned inputs")
     pack_run = pack.add_subparsers(dest="action", required=True).add_parser("run")
     pack_run.add_argument("--pack", type=Path, help="Original traps directory or extracted pack")
@@ -89,6 +92,14 @@ def main():
     checks.add_parser("check").add_argument("trace", type=Path)
 
     args = parser.parse_args()
+    if args.command == "inspect":
+        try:
+            asyncio.run(inspect_trace(args.trace, args.monitor_port))
+        except (OSError, ValueError) as exc:
+            parser.exit(1, f"FAIL: {exc}\n")
+        except KeyboardInterrupt:
+            pass
+        return
     if args.command == "kill":
         KillSwitch(Path(".holdfast")).trigger()
         print("Kill switch active.")
