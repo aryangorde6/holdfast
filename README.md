@@ -42,7 +42,9 @@ Mock mode costs $0 and needs no keys. It replays recorded extractions for all ni
 
 ## Watch and replay a run
 
-Open `http://127.0.0.1:8787` while `demo` or `run` is active. The monitor follows the current email, tool calls, decisions and their reasons, policy blocks, spending and remaining budgets. Clear **Follow latest** to inspect earlier events. The page retains the last 500 events. The JSONL trace contains the full run.
+Open `http://127.0.0.1:8787` while `demo` or `run` is active. The dashboard shows email outcomes, confirmed bookings, model calls, cost and remaining budgets. Each bar in **Trace activity** counts events in an equal slice of the displayed time range.
+
+Select an email in **Run inbox** to inspect its timeline. **Highlights** shows decisions, reasons and outcomes. **Attention** isolates policy blocks, suspicious messages and failures. Choose **All emails** and **All events** to see the full sequence, and clear **Follow latest** to read earlier events during a run. The chart and timeline retain the latest 500 events. The totals cover the entire run and the JSONL trace contains every event.
 
 To try the KILL button, start the delayed-write demo and open the monitor. The command below waits for the page to connect before delivering the email.
 

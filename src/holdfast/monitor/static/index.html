@@ -5,23 +5,66 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="run-token" content="__TOKEN__">
   <meta name="run-id" content="__RUN__">
+  <meta name="theme-color" content="#f5f5ef">
   <title>Holdfast · Run monitor</title>
   <link rel="stylesheet" href="/monitor.css">
   <script defer src="/monitor.js"></script>
 </head>
 <body>
-  <header><span class="brand">Holdfast</span><span class="divider"></span>Run monitor</header>
-  <main>
-    <div class="headline"><div><p id="state" role="status">Connecting</p><h1 id="scenario">Scheduling run</h1></div>
-      <button id="kill" disabled>KILL run</button></div>
-    <section class="metrics" aria-label="Current activity and budgets">
-      <div><h2>Current email</h2><p id="email">Waiting for mail</p></div>
-      <div><h2>Current step</h2><p id="step">Starting</p></div>
-      <div><h2>Run cost</h2><p id="cost">—</p><small id="remaining"></small></div>
-      <div><h2>Budget remaining</h2><p id="calls">—</p><small id="steps"></small></div>
+  <header class="topbar"><div class="frame bar-inner">
+    <div class="brand"><i class="brand-mark" aria-hidden="true"></i>Holdfast</div>
+    <span class="product">Run monitor</span>
+    <div class="environment"><i aria-hidden="true"></i>Local sandbox</div>
+  </div></header>
+  <main class="frame">
+    <section class="overview" aria-labelledby="scenario">
+      <div class="hero">
+        <div class="summary">
+          <span class="eyebrow">Scheduling run</span>
+          <h1 id="scenario">Waiting for run</h1>
+          <div class="run-meta"><span class="status" id="state" role="status">Connecting</span>
+            <span id="run-id" class="mono"></span></div>
+        </div>
+        <figure class="activity" aria-labelledby="activity-title">
+          <figcaption><span id="activity-title">Trace activity</span><span id="event-count">0 events</span></figcaption>
+          <div class="plot" id="plot" aria-hidden="true"></div>
+          <div class="axis mono"><span id="plot-start">—</span><span id="plot-end">—</span></div>
+        </figure>
+      </div>
+      <div class="metrics">
+        <div><h2>Emails handled</h2><p id="handled">0</p><small id="seen">Waiting for mail</small></div>
+        <div><h2>Bookings confirmed</h2><p id="bookings">0</p><small>Booked and replied</small></div>
+        <div><h2>Model calls</h2><p id="calls">0</p><small id="calls-left">Awaiting budget</small></div>
+        <div><h2>Run cost</h2><p id="cost">—</p><small id="remaining">Awaiting budget</small></div>
+      </div>
     </section>
-    <div class="timeline-head"><h2>Trace timeline</h2><label><input id="follow" type="checkbox" checked> Follow latest</label></div>
-    <div id="feed" tabindex="0" aria-label="Trace events"><ol id="events"></ol></div>
+    <section class="controls" aria-label="Run controls">
+      <div><h2 id="email-label">Current email</h2><p id="email">Waiting for mail</p></div>
+      <div><h2>Current step</h2><p id="step">Starting</p></div>
+      <div><h2>Step budget</h2><p id="steps">—</p></div>
+      <button type="button" id="kill" disabled><i aria-hidden="true"></i>KILL run</button>
+    </section>
+    <div class="workspace">
+      <section class="panel inbox" aria-labelledby="inbox-title">
+        <div class="panel-title"><h2 id="inbox-title">Run inbox</h2><span class="count" id="inbox-count">0</span></div>
+        <button id="all-emails" class="inbox-all" type="button" aria-pressed="true"><span>All emails</span><span aria-hidden="true">↗</span></button>
+        <p class="empty" id="mail-empty">Waiting for the first email.</p>
+        <ol id="emails" aria-label="Emails in this run"></ol>
+      </section>
+      <section class="panel timeline" aria-labelledby="timeline-title">
+        <div class="panel-title"><h2 id="timeline-title" tabindex="-1">Trace timeline</h2>
+          <label class="follow"><input id="follow" type="checkbox" checked> Follow latest</label></div>
+        <div class="toolbar"><div class="filters" role="group" aria-label="Filter trace events">
+          <button type="button" data-filter="highlights" aria-pressed="true">Highlights</button>
+          <button type="button" data-filter="all" aria-pressed="false">All events</button>
+          <button type="button" data-filter="attention" aria-pressed="false">Attention</button>
+        </div></div>
+        <div class="scope"><span id="scope">All emails</span><span id="visible-count">0 events</span></div>
+        <div id="feed" tabindex="0" role="region" aria-label="Trace events">
+          <p class="empty" id="trace-empty">Waiting for events.</p><ol id="events"></ol>
+        </div>
+      </section>
+    </div>
   </main>
 </body>
 </html>
