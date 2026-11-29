@@ -31,7 +31,7 @@ def create_monitor(run, connected):
             "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff",
             "Referrer-Policy": "no-referrer",
             "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; "
-                                       "connect-src 'self'; frame-ancestors 'none'; base-uri 'none'",
+                                       "connect-src 'self'; img-src 'self'; frame-ancestors 'none'; base-uri 'none'",
         })
         return response
 
@@ -48,6 +48,10 @@ def create_monitor(run, connected):
     @app.get("/monitor.css")
     async def style():
         return Response((STATIC / "monitor.css").read_bytes(), media_type="text/css")
+
+    @app.get("/workplace.webp")
+    async def gallery():
+        return Response((STATIC / "workplace.webp").read_bytes(), media_type="image/webp")
 
     @app.post("/kill", status_code=202)
     async def kill(request: Request):

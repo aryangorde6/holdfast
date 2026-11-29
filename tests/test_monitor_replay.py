@@ -46,6 +46,10 @@ def test_monitor_scopes_controls_and_resumes_stream(tmp_path):
             key = token(page)
             assert page.headers["cache-control"] == "no-store"
             assert "frame-ancestors 'none'" in page.headers["content-security-policy"]
+            assert "img-src 'self'" in page.headers["content-security-policy"]
+            photo = await client.get("/workplace.webp")
+            assert photo.headers["content-type"] == "image/webp"
+            assert photo.content[8:12] == b"WEBP"
             assert "access-control-allow-origin" not in page.headers
             assert (await client.get("/", headers={"Host": "other.test"})).status_code == 400
             for headers in ({}, {"X-Run-Token": "stale"}, {"X-Run-Token": key, "Origin": "http://127.0.0.1:1234"}):

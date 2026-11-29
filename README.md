@@ -52,7 +52,7 @@ To try the KILL button, start the delayed-write demo and open the monitor. The c
 python -m holdfast demo --scenario kill-mid-write --wait-for-monitor
 ```
 
-When the current step reads `calendar.create_hold`, click **KILL run**. The timeline shows the cancelled call and the terminal run status. Run the following commands from the same directory to finish the booking and check that there is one hold and one reply.
+Open **Run controls** in the top navigation. When the current step reads `calendar.create_hold`, click **KILL run**. The timeline shows the cancelled call and the terminal run status. Run the following commands from the same directory to finish the booking and check that there is one hold and one reply.
 
 ```sh
 python -m holdfast resume

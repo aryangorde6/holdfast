@@ -9,6 +9,25 @@ const words = value => String(value || "").replace(/[_-]+/g, " ").toLowerCase();
 const title = value => { const text = words(value); return text.charAt(0).toUpperCase() + text.slice(1); };
 const plural = (count, singular) => count + " " + singular + (count === 1 ? "" : "s");
 
+// Repeat each column once so the two photo strips loop without a visible seam.
+for (const [id, photos] of [["reel-left", [3, 0, 4]], ["reel-right", [1, 2, 5]]]) {
+  const reel = byId(id);
+  for (const photo of [...photos, ...photos]) {
+    reel.append(element("span", "photo photo-" + photo));
+  }
+}
+const gallery = document.querySelector(".gallery");
+const motionButton = byId("gallery-motion");
+function setGalleryPaused(paused) {
+  gallery.classList.toggle("paused", paused);
+  motionButton.setAttribute("aria-label", paused ? "Play gallery animation" : "Pause gallery animation");
+}
+const motionPreference = window.matchMedia("(prefers-reduced-motion: reduce)");
+setGalleryPaused(motionPreference.matches);
+motionPreference.addEventListener("change", event => setGalleryPaused(event.matches));
+motionButton.onclick = () => setGalleryPaused(!gallery.classList.contains("paused"));
+motionButton.hidden = false;
+
 const limit = 500;
 const history = [];
 const emails = new Map();
@@ -208,9 +227,7 @@ stream.onmessage = ({data}) => {
   lastSequence = e.seq;
   eventCount++;
   if (e.kind === "run_start" && e.input?.scenario) {
-    const name = title(e.input.scenario).trim();
-    const split = name.lastIndexOf(" ") + 1;
-    byId("scenario").replaceChildren(name.slice(0, split), element("em", "", name.slice(split)));
+    show("scenario", title(e.input.scenario));
   }
   if (e.kind === "email_start" && e.input?.message_id) startEmail(e.input.message_id, e.thread_id);
   const mail = emails.get(latestEmail);

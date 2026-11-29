@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="run-token" content="__TOKEN__">
   <meta name="run-id" content="__RUN__">
-  <meta name="theme-color" content="#050606">
+  <meta name="theme-color" content="#0a0a0a">
   <title>Holdfast · Run monitor</title>
   <link rel="stylesheet" href="/monitor.css">
   <script defer src="/monitor.js"></script>
@@ -13,31 +13,42 @@
 <body>
   <header class="topbar">
     <div class="bar-inner">
-      <a class="brand" href="#overview" aria-label="Holdfast run overview"><i class="brand-mark" aria-hidden="true"></i>Holdfast</a>
-      <nav aria-label="Run monitor"><a href="#overview">Overview</a><a href="#inbox">Inbox</a><a href="#timeline">Timeline</a></nav>
-      <span class="environment"><i aria-hidden="true"></i>Local sandbox</span>
+      <a class="brand" href="#overview" aria-label="Holdfast run overview"><i class="brand-mark" aria-hidden="true"></i><span>Holdfast</span></a>
+      <nav aria-label="Run monitor"><a href="#overview">Overview</a><a href="#activity">Activity</a><a href="#inbox">Inbox</a><a href="#timeline">Timeline</a></nav>
+      <a class="control-link" href="#controls">Run controls</a>
     </div>
   </header>
   <main class="frame">
-    <section class="overview" id="overview" aria-labelledby="scenario">
+    <section class="overview" id="overview" aria-labelledby="intro-title">
       <div class="hero">
-        <div class="run-meta"><span class="status" id="state" role="status">Connecting</span>
-          <span id="run-id" class="mono"></span></div>
-        <h1 id="scenario">Waiting for <em>run</em></h1>
-        <figure class="activity" aria-labelledby="activity-title">
-          <figcaption><span id="activity-title">Trace activity</span><span id="event-count">0 events</span></figcaption>
-          <div class="plot" id="plot" aria-hidden="true"></div>
-          <div class="axis mono"><span id="plot-start">—</span><span id="plot-end">—</span></div>
-        </figure>
+        <div class="run-meta">
+          <div class="portraits" aria-hidden="true"><i class="photo-0"></i><i class="photo-2"></i><i class="photo-3"></i><i class="photo-5"></i></div>
+          <div><span class="status" id="state" role="status">Connecting</span><span class="environment">Local scheduling sandbox</span></div>
+        </div>
+        <h1 id="intro-title">Interview scheduling,<br><em>from the first email</em> to a confirmed booking.</h1>
+        <p class="intro-copy">Holdfast checks availability, places a private calendar hold, and verifies each booking before it replies.</p>
+        <div class="hero-links"><a class="primary" href="#inbox">Open run inbox</a><a href="#timeline">View timeline</a></div>
       </div>
+      <div class="gallery">
+        <div class="gallery-window" aria-hidden="true"><div class="reel" id="reel-left"></div><div class="reel" id="reel-right"></div></div>
+        <button class="motion" type="button" id="gallery-motion" aria-label="Pause gallery animation" hidden><i aria-hidden="true"></i></button>
+      </div>
+    </section>
+    <section class="run-summary" id="activity" aria-labelledby="scenario">
+      <div class="summary-title"><h2 id="scenario">Waiting for run</h2><span id="run-id" class="mono"></span></div>
       <div class="metrics">
         <div><h2>Emails handled</h2><p id="handled">0</p><small id="seen">Waiting for mail</small></div>
         <div class="confirmed"><h2>Bookings confirmed</h2><p id="bookings">0</p><small>Booked and replied</small></div>
         <div><h2>Model calls</h2><p id="calls">0</p><small id="calls-left">Awaiting budget</small></div>
         <div><h2>Run cost</h2><p id="cost">—</p><small id="remaining">Awaiting budget</small></div>
       </div>
+      <figure class="activity" aria-labelledby="activity-title">
+        <figcaption><span id="activity-title">Trace activity</span><span id="event-count">0 events</span></figcaption>
+        <div class="plot" id="plot" aria-hidden="true"></div>
+        <div class="axis mono"><span id="plot-start">—</span><span id="plot-end">—</span></div>
+      </figure>
     </section>
-    <section class="controls" aria-label="Run controls">
+    <section class="controls" id="controls" aria-label="Run controls">
       <div><h2 id="email-label">Current email</h2><p id="email">Waiting for mail</p></div>
       <div><h2>Current step</h2><p id="step">Starting</p></div>
       <div><h2>Step budget</h2><p id="steps">—</p></div>

@@ -16,4 +16,4 @@ testpaths = ["tests"]
 pythonpath = ["src"]
 
 [tool.setuptools.package-data]
-"holdfast.monitor" = ["static/*.html", "static/*.css", "static/*.js"]
+"holdfast.monitor" = ["static/*.html", "static/*.css", "static/*.js", "static/*.webp"]
