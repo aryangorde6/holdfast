@@ -44,7 +44,7 @@ Mock mode costs $0 and needs no keys. It replays recorded extractions for all ni
 
 Open `http://127.0.0.1:8787` while `demo` or `run` is active. The dashboard shows email outcomes, confirmed bookings, model calls, cost and remaining budgets. Each bar in **Trace activity** counts events in an equal slice of the displayed time range.
 
-Select an email in **Run inbox** to inspect its timeline. **Highlights** shows decisions, reasons and outcomes. **Attention** isolates policy blocks, suspicious messages and failures. Choose **All emails** and **All events** to see the full sequence, and clear **Follow latest** to read earlier events during a run. The chart and timeline retain the latest 500 events. The totals cover the entire run and the JSONL trace contains every event.
+Select a card in **Run inbox** to open that email’s timeline. A calendar date on a card is the UTC date of a verified hold. **Highlights** shows decisions, reasons and outcomes. **Attention** isolates policy blocks, suspicious messages and failures. Choose **All emails** and **All events** to browse the full sequence. The earlier and later arrows page through six events at a time. Going back pauses **Follow latest** so you can read during a run. The chart and timeline retain the latest 500 events. The totals cover the entire run and the JSONL trace contains every event.
 
 To try the KILL button, start the delayed-write demo and open the monitor. The command below waits for the page to connect before delivering the email.
 

@@ -54,27 +54,42 @@
       <div><h2>Step budget</h2><p id="steps">—</p></div>
       <button type="button" id="kill" disabled><i aria-hidden="true"></i>KILL run</button>
     </section>
-    <div class="workspace">
-      <section class="panel inbox" id="inbox" aria-labelledby="inbox-title">
-        <div class="panel-title"><h2 id="inbox-title">Run inbox</h2><span class="count" id="inbox-count">0</span></div>
-        <button id="all-emails" class="inbox-all" type="button" aria-pressed="true"><span>All emails</span><span aria-hidden="true">↗</span></button>
-        <p class="empty" id="mail-empty">Waiting for the first email.</p>
-        <ol id="emails" aria-label="Emails in this run"></ol>
-      </section>
-      <section class="panel timeline" id="timeline" aria-labelledby="timeline-title">
-        <div class="panel-title"><h2 id="timeline-title" tabindex="-1">Trace timeline</h2>
-          <label class="follow"><input id="follow" type="checkbox" checked> Follow latest</label></div>
-        <div class="toolbar"><div class="filters" role="group" aria-label="Filter trace events">
-          <button type="button" data-filter="highlights" aria-pressed="true">Highlights</button>
-          <button type="button" data-filter="all" aria-pressed="false">All events</button>
-          <button type="button" data-filter="attention" aria-pressed="false">Attention</button>
-        </div></div>
-        <div class="scope"><span id="scope">All emails</span><span id="visible-count">0 events</span></div>
-        <div id="feed" tabindex="0" role="region" aria-label="Trace events">
-          <p class="empty" id="trace-empty">Waiting for events.</p><ol id="events"></ol>
+    <section class="inbox" id="inbox" aria-labelledby="inbox-title">
+      <header class="section-intro">
+        <h2 id="inbox-title">Run <em>inbox.</em></h2>
+        <p><span id="inbox-count">0 emails</span> in this run. Select an email to inspect its trace.</p>
+      </header>
+      <div class="inbox-tools">
+        <button id="all-emails" class="inbox-all" type="button" aria-pressed="true" aria-controls="feed">All emails</button>
+        <div class="pager" role="group" aria-label="Browse inbox">
+          <button type="button" id="mail-prev" aria-label="Previous emails" aria-controls="emails" disabled>←</button>
+          <button type="button" id="mail-next" aria-label="Next emails" aria-controls="emails" disabled>→</button>
         </div>
-      </section>
-    </div>
+      </div>
+      <p class="empty" id="mail-empty">Waiting for the first email.</p>
+      <ol id="emails" aria-label="Emails in this run"></ol>
+    </section>
+    <section class="timeline" id="timeline" aria-labelledby="timeline-title">
+      <header class="section-intro">
+        <h2 id="timeline-title" tabindex="-1">Trace <em>timeline.</em></h2>
+        <p><span id="scope">All emails</span> <span aria-hidden="true">·</span> <span id="visible-count">0 events</span></p>
+      </header>
+      <div class="toolbar"><div class="filters" role="group" aria-label="Filter trace events">
+        <button type="button" data-filter="highlights" aria-pressed="true">Highlights</button>
+        <button type="button" data-filter="all" aria-pressed="false">All events</button>
+        <button type="button" data-filter="attention" aria-pressed="false">Attention</button>
+      </div><label class="follow"><input id="follow" type="checkbox" checked> Follow latest</label></div>
+      <div id="feed" role="region" aria-label="Trace events">
+        <p class="empty" id="trace-empty">Waiting for events.</p><ol id="events"></ol>
+      </div>
+      <div class="trace-pages" id="trace-pages" hidden>
+        <span id="event-range"></span>
+        <div class="pager" role="group" aria-label="Browse trace">
+          <button type="button" id="event-prev" aria-label="Earlier events" aria-controls="feed" disabled>←</button>
+          <button type="button" id="event-next" aria-label="Later events" aria-controls="feed" disabled>→</button>
+        </div>
+      </div>
+    </section>
   </main>
 </body>
 </html>

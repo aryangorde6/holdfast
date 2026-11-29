@@ -43,7 +43,11 @@ let filter = "highlights";
 let eventCount = 0;
 let callCount = 0;
 let lastSequence = 0;
-let visibleCount = 0;
+const eventsPerPage = 6;
+let pageAnchor = 0;
+let pageLength = eventsPerPage;
+let matchedEvents = [];
+let firstEventIndex = 0;
 let drawPending = false;
 let finished = false;
 let stopping = false;
@@ -84,43 +88,67 @@ function visible(item) {
   if (filter === "attention") return item.attention;
   return item.attention || ["run_start", "run_end", "email_start", "decision", "outcome", "verify", "reconcile"].includes(item.kind);
 }
-function updateScope() {
+function drawTimeline() {
+  matchedEvents = history.filter(visible);
+  const count = matchedEvents.length;
+  if (byId("follow").checked && count) {
+    firstEventIndex = Math.max(0, count - eventsPerPage);
+    pageLength = eventsPerPage;
+  } else {
+    firstEventIndex = Math.max(0, matchedEvents.findIndex(item => item.seq >= pageAnchor));
+  }
+  const page = matchedEvents.slice(firstEventIndex, firstEventIndex + pageLength);
+  byId("events").replaceChildren(...page.map(item => item.row));
   show("scope", selectedEmail || "All emails");
-  show("visible-count", plural(visibleCount, "event"));
-  byId("trace-empty").hidden = visibleCount > 0;
-  if (!visibleCount) {
+  show("visible-count", plural(count, "event"));
+  byId("trace-pages").hidden = page.length === count;
+  show("event-range", count ? (firstEventIndex + 1) + "–" + (firstEventIndex + page.length) + " of " + count : "");
+  byId("event-prev").disabled = firstEventIndex === 0;
+  byId("event-next").disabled = firstEventIndex + page.length >= count;
+  byId("trace-empty").hidden = count > 0;
+  if (!count) {
     const group = selectedEmail ? " for this email" : "";
     show("trace-empty", eventCount ? "No matching events" + group + " in this view." : "Waiting for events.");
   }
 }
-function refilter() {
-  visibleCount = 0;
-  for (const item of history) {
-    item.row.hidden = !visible(item);
-    if (!item.row.hidden) visibleCount++;
-  }
-  updateScope();
-  const feed = byId("feed");
-  feed.scrollTop = byId("follow").checked ? feed.scrollHeight : 0;
+function turnPage(direction) {
+  const afterPage = firstEventIndex + pageLength;
+  const next = direction < 0
+    ? matchedEvents.slice(Math.max(0, firstEventIndex - eventsPerPage), firstEventIndex)
+    : matchedEvents.slice(afterPage, afterPage + eventsPerPage);
+  if (!next.length) return;
+  byId("follow").checked = false;
+  pageAnchor = next[0].seq;
+  pageLength = next.length;
+  drawTimeline();
 }
+byId("event-prev").onclick = () => turnPage(-1);
+byId("event-next").onclick = () => turnPage(1);
 function selectEmail(id) {
   if (selectedEmail) emails.get(selectedEmail).button.setAttribute("aria-pressed", "false");
   selectedEmail = id;
   if (id) emails.get(id).button.setAttribute("aria-pressed", "true");
   byId("all-emails").setAttribute("aria-pressed", String(!id));
-  refilter();
-  if (window.matchMedia("(max-width: 680px)").matches) byId("timeline-title").focus();
+  pageAnchor = 0;
+  pageLength = eventsPerPage;
+  drawTimeline();
+  if (location.hash !== "#timeline") location.hash = "timeline";
+  byId("timeline-title").focus({preventScroll: true});
+  byId("timeline").scrollIntoView({block: "start"});
 }
 byId("all-emails").onclick = () => selectEmail(null);
 for (const button of filters) {
   button.onclick = () => {
     filter = button.dataset.filter;
     for (const option of filters) option.setAttribute("aria-pressed", String(option === button));
-    refilter();
+    pageAnchor = 0;
+    pageLength = eventsPerPage;
+    drawTimeline();
   };
 }
 byId("follow").onchange = () => {
-  if (byId("follow").checked) byId("feed").scrollTop = byId("feed").scrollHeight;
+  pageAnchor = matchedEvents[firstEventIndex]?.seq || 0;
+  drawTimeline();
 };
 
 function element(tag, className, text) {
@@ -128,6 +156,35 @@ function element(tag, className, text) {
   node.className = className;
   if (text != null) node.textContent = text;
   return node;
+}
+const rail = byId("emails");
+function updateMailArrows() {
+  byId("mail-prev").disabled = rail.scrollLeft <= 1;
+  byId("mail-next").disabled = rail.scrollLeft + rail.clientWidth >= rail.scrollWidth - 1;
+}
+function scrollMail(direction) {
+  const first = rail.firstElementChild;
+  if (!first) return;
+  const stride = first.offsetWidth + parseFloat(getComputedStyle(rail).columnGap);
+  const distance = Math.max(1, Math.floor(rail.clientWidth / stride)) * stride;
+  rail.scrollBy({left: direction * distance, behavior: motionPreference.matches ? "instant" : "smooth"});
+}
+byId("mail-prev").onclick = () => scrollMail(-1);
+byId("mail-next").onclick = () => scrollMail(1);
+rail.addEventListener("scroll", updateMailArrows, {passive: true});
+new ResizeObserver(updateMailArrows).observe(rail);
+
+const calendarDate = new Intl.DateTimeFormat("en-GB", {day: "numeric", month: "short", weekday: "short", timeZone: "UTC"});
+function showBookingDate(mail, start) {
+  const date = new Date(start);
+  if (typeof start !== "string" || !Number.isFinite(date.getTime())) return;
+  const parts = Object.fromEntries(calendarDate.formatToParts(date).map(part => [part.type, part.value]));
+  mail.preview.classList.add("dated");
+  mail.preview.replaceChildren(element("span", "date-month", parts.month), element("span", "date-day", parts.day),
+    element("span", "date-weekday", parts.weekday + " UTC"));
+  mail.preview.setAttribute("aria-label", "Verified hold " + calendarDate.format(date) + " UTC");
+  mail.preview.setAttribute("role", "img");
+  mail.preview.removeAttribute("aria-hidden");
 }
 function startEmail(id, thread) {
   latestEmail = id;
@@ -139,31 +196,35 @@ function startEmail(id, thread) {
     button.title = id;
     button.setAttribute("aria-pressed", "false");
     button.onclick = () => selectEmail(id);
-    const icon = element("span", "mail-icon");
-    icon.setAttribute("aria-hidden", "true");
-    const info = element("span", "mail-info");
+    button.setAttribute("aria-controls", "feed");
+    const art = element("span", "mail-art");
+    const preview = element("span", "mail-preview");
+    preview.setAttribute("aria-hidden", "true");
+    art.append(preview);
     const state = element("span", "mail-state");
-    info.append(element("span", "mail-name", id.split("@")[0] || id), state);
-    const arrow = element("span", "chevron", "›");
+    const caption = element("span", "mail-caption");
+    const arrow = element("span", "chevron", "↗");
     arrow.setAttribute("aria-hidden", "true");
-    button.append(icon, info, arrow);
+    caption.append(element("span", "mail-name", id.split("@")[0] || id), arrow);
+    button.append(art, caption, state);
     const row = document.createElement("li");
     row.append(button);
     byId("emails").append(row);
-    mail = {button, state, icon, thread, outcome: null};
+    mail = {button, state, preview, thread, outcome: null};
     emails.set(id, mail);
   }
   mail.thread = thread;
   if (!mail.outcome) mail.state.textContent = "Processing";
   byId("mail-empty").hidden = true;
-  show("inbox-count", emails.size);
+  show("inbox-count", plural(emails.size, "email"));
+  updateMailArrows();
 }
 function recordOutcome(mail, code) {
   // A delivery can be observed again after its original outcome.
   if (code === "SKIPPED_DUPLICATE" && mail.outcome) return;
   mail.outcome = code;
   mail.state.textContent = outcomeLabel(code);
-  mail.icon.dataset.tone = outcomeTone(code);
+  mail.button.dataset.tone = outcomeTone(code);
 }
 function rowFor(e, attention) {
   const row = element("li", "event");
@@ -217,8 +278,7 @@ function draw() {
   show("handled", handled);
   show("bookings", booked);
   show("seen", plural(emails.size, "email") + " seen");
-  updateScope();
-  if (byId("follow").checked) byId("feed").scrollTop = byId("feed").scrollHeight;
+  drawTimeline();
 }
 
 stream.onmessage = ({data}) => {
@@ -232,6 +292,9 @@ stream.onmessage = ({data}) => {
   if (e.kind === "email_start" && e.input?.message_id) startEmail(e.input.message_id, e.thread_id);
   const mail = emails.get(latestEmail);
   const scopedEmail = mail && e.thread_id && e.thread_id === mail.thread ? latestEmail : null;
+  if (scopedEmail && e.kind === "verify" && e.status === "ok" && e.output_summary?.start) {
+    showBookingDate(mail, e.output_summary.start);
+  }
   if (e.kind === "outcome" && scopedEmail) recordOutcome(mail, e.decision);
   if (e.kind === "llm_call") show("calls", ++callCount);
   show("step", e.tool || e.decision || (typeof e.step === "string" && e.step) || title(e.kind));
@@ -243,16 +306,8 @@ stream.onmessage = ({data}) => {
   }
   const attention = needsAttention(e);
   const row = rowFor(e, attention);
-  const item = {ts: Date.parse(e.ts), kind: e.kind, email: scopedEmail, attention, row};
-  row.hidden = !visible(item);
-  if (!row.hidden) visibleCount++;
-  history.push(item);
-  byId("events").append(row);
-  if (history.length > limit) {
-    const removed = history.shift();
-    if (!removed.row.hidden) visibleCount--;
-    removed.row.remove();
-  }
+  history.push({seq: e.seq, ts: Date.parse(e.ts), kind: e.kind, email: scopedEmail, attention, row});
+  if (history.length > limit) history.shift();
   if (e.kind === "run_end") {
     if (drawPending) cancelAnimationFrame(drawPending);
     draw();
