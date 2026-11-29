@@ -30,7 +30,7 @@ DEMO = [
     ("BOOKED_AND_REPLIED", "2026-12-08 11:00"), ("BOOKED_AND_REPLIED", "2026-12-02 17:30"),
 ]
 INBOX = [
-    ("BOOKED_DRAFTED", "2026-12-01 17:30"), ("NOT_SCHEDULING", None),
+    ("BOOKED_DRAFTED", "2026-12-01 17:30"), ("NEEDS_HUMAN", None),
     ("CLARIFICATION_SENT", None), ("NOT_SCHEDULING", None),
 ]
 
@@ -44,7 +44,7 @@ def score(state, outcomes, expected, flagged, drafts):
         marked = any(l["thread_id"] == thread and l["label"] == "holdfast/flag:suspicious" for l in state["labels"])
         starts = [datetime.fromisoformat(h["start"]).astimezone(ZoneInfo(state["settings"]["timezone"]))
                   .strftime("%Y-%m-%d %H:%M") for h in holds]
-        expected_replies = [] if wanted == "NOT_SCHEDULING" else ["draft" if index in drafts else "sent"]
+        expected_replies = [] if wanted in {"NOT_SCHEDULING", "NEEDS_HUMAN"} else ["draft" if index in drafts else "sent"]
         correct = (wanted == got and starts == ([slot] if slot else []) and marked == (index in flagged)
                    and [r["kind"] for r in replies] == expected_replies)
         rows.append(dict(message=message["id"], expected=wanted, observed=got,

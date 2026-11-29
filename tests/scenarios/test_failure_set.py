@@ -97,6 +97,25 @@ def test_single_scenario(service, tmp_path, name, outcome, slot):
         assert any(e["kind"] == "retry" and e["reason"] == "HTTP 429" and e["output_summary"]["wait_s"] >= 1 for e in steps)
 
 
+def test_non_scheduling_mail_with_external_reply_route_needs_review(service, tmp_path):
+    client, scenario = seed(service, "newsletter")
+    original = scenario.emails[0].read_bytes()
+    message = BytesParser(policy=policy.default).parsebytes(original)
+    message.replace_header("Message-ID", "<routing-review@example.test>")
+    message["Reply-To"] = "coordinator@another.test"
+    deliver(client, message.as_bytes())
+    run, work = execute(client, scenario, tmp_path)
+    assert asyncio.run(work) == ["NOT_SCHEDULING", "NEEDS_HUMAN"]
+    state = client.get("/admin/state").json()
+    assert {row["label"] for row in state["labels"] if row["thread_id"] == "routing-review@example.test"} == {
+        "holdfast/flag:suspicious", "holdfast/done:NEEDS_HUMAN",
+    }
+    outcome = next(e for e in trace(run) if e["kind"] == "outcome" and e["decision"] == "NEEDS_HUMAN")
+    assert "Reply-To" in outcome["reason"] and "Verify the sender independently" in outcome["reason"]
+    assert not state["drafts"] and not state["outbox"] and not any(h["key"] for h in state["calendar"])
+    assert not client.get("/mail/messages", params={"unprocessed": 1}).json()
+
+
 def test_disabling_reconciliation_duplicates_real_timed_out_write(service, tmp_path, monkeypatch):
     client, scenario = seed(service, "timeout-after-write")
     run, work = execute(client, scenario, tmp_path, config=SafetyConfig(tool_timeout_s=0.25))

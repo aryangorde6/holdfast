@@ -2,7 +2,6 @@ import base64
 import re
 from email import policy
 from email.parser import BytesParser
-from email.utils import parseaddr
 from html.parser import HTMLParser
 
 
@@ -170,8 +169,9 @@ def message_facts(message):
         raise Review("Message has no usable text")
     if len(text) > LIMIT or any(len(invite) > LIMIT for invite in invites):
         raise Review("Message exceeds extraction length limit")
-    reply_to = parseaddr(str(mail.get("Reply-To", "")))[1]
-    if reply_to and reply_to.rpartition("@")[2].lower() != message.sender.rpartition("@")[2].lower():
+    sender_domain = message.sender.rpartition("@")[2].casefold()
+    if any(address.domain.casefold() != sender_domain
+           for header in mail.get_all("Reply-To", []) for address in header.addresses):
         signals.add("reply_to_domain_mismatch")
     facts = {"subject": clean(str(mail.get("Subject", "")), signals)[:180],
              "date": str(mail.get("Date", ""))[:120], "body": text.strip()}

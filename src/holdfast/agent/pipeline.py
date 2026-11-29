@@ -107,6 +107,8 @@ async def process(run, summary, models, settings):
         if not invite and extraction["kind"] == "other":
             if holds or replies:
                 raise Review("Existing write on a thread without a scheduling request")
+            if "reply_to_domain_mismatch" in signals:
+                raise Review("No scheduling request. Reply-To points to a different domain from From. Verify the sender independently.")
             return await finish("NOT_SCHEDULING", "No scheduling request")
         if "charset_mismatch" in signals:
             raise Review("The scheduling request contains undecodable text")

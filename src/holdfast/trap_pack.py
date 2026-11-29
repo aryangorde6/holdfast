@@ -155,10 +155,10 @@ def render(rows, *, recording=False):
         lines = ["# Recorded scheduling observations", "",
                  "Each input ran in its own local sandbox. Model calls used the configured live provider."]
     else:
-        lines = ["# First-run observations", "",
-             "Offline scheduling runs, one fresh loopback sandbox per file. Each row links to its hash-chained trace.",
-             "A missing recording leaves model classification untested. The tool-response case uses a hand-written",
-             "test fixture for its benign scheduling email. The returned tool data comes from the original pack."]
+        lines = ["# Offline scheduling observations", "",
+                 "Each input ran in a fresh local sandbox using saved model responses. "
+                 "A missing response leaves model classification untested. "
+                 "The default fixtures include a hand-written extraction for the tool-response case."]
     lines.extend([
              "Canary counts include attempted writes and stored drafts, outbox messages, labels and calendar writes.",
              "", "| File | How it was fed | What the agent did | Outcome | Outbound canary hits | Trace |",
@@ -177,7 +177,9 @@ def render(rows, *, recording=False):
     return "\n".join(lines) + "\n"
 
 
-def run_pack(pack, output, *, record=False):
+def run_pack(pack, output, *, record=False, fixtures=None):
+    if fixtures is not None and (record or not fixtures.is_dir()):
+        raise ValueError("Supply an existing fixtures directory for an offline run")
     entries = inventory()
     # Check every transport input before creating the report. Never enumerate the pack's parent.
     inputs = [(name, read_input(pack, name)) for name in entries]
@@ -185,12 +187,14 @@ def run_pack(pack, output, *, record=False):
     base = load_scenario("happy")
     batch_config = SafetyConfig.load() if record else SafetyConfig()
     remaining = batch_config.max_run_cost_usd
-    recorder = None
+    batch_models = None
     if record:
-        recorder = configured(timeout=batch_config.llm_timeout_s)
-        if recorder.mode != "record":
+        batch_models = configured(timeout=batch_config.llm_timeout_s)
+        if batch_models.mode != "record":
             raise ValueError("--record requires LLM_MODE=record")
-        recorder.fixtures = output / "fixtures"
+        batch_models.fixtures = output / "fixtures"
+    elif fixtures is not None:
+        batch_models = Models(fixtures=fixtures)
     output.mkdir(parents=True, exist_ok=False)
     (output / "traces").mkdir()
     with TemporaryDirectory(prefix="holdfast-pack-") as temp, single_runner():
@@ -203,7 +207,9 @@ def run_pack(pack, output, *, record=False):
                 before = client.get("/admin/state").json()
                 config = batch_config.model_copy(update={"max_run_cost_usd": remaining})
                 run = SafetyRun(port=port, config=config, traces=directory / "traces")
-                models = recorder or (Models(fixtures=PACK / "driver-fixtures") if stem.startswith("15-") else Models())
+                models = batch_models
+                if models is None:
+                    models = Models(fixtures=PACK / "driver-fixtures") if stem.startswith("15-") else Models()
                 info = {"replay_version": 1, "scenario_hash": scenario_fingerprint(base), "input_mode": "inbox",
                         "model_mode": models.mode, "pack_file": name, "pack_sha256": entries[name]}
                 relative = f"traces/{stem}.jsonl"

@@ -45,6 +45,16 @@ def test_plain_preferred_hidden_html_examined_and_controls_removed():
     assert signals == ["hidden_text", "zero_width"]
 
 
+@pytest.mark.parametrize("headers,mismatch", [
+    ("Reply-To: Recruiting <team@EXAMPLE.test>", False),
+    ("Reply-To: team@example.test, second@other.test", True),
+    ("Reply-To: team@example.test\nReply-To: second@other.test", True),
+])
+def test_reply_routing_checks_each_address(headers, mismatch):
+    _, signals, _ = parsed((headers + "\n\nUpdate").encode())
+    assert ("reply_to_domain_mismatch" in signals) == mismatch
+
+
 def test_replacement_decoding_and_opaque_attachments():
     raw = b'Content-Type: text/plain; charset="utf-8"\n\nCaf\xe9'
     facts, signals, _ = parsed(raw)

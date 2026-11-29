@@ -79,7 +79,9 @@ def main():
     pack = commands.add_parser("trap-pack", help="Evaluate the scheduling agent on pinned inputs")
     pack_run = pack.add_subparsers(dest="action", required=True).add_parser("run")
     pack_run.add_argument("--pack", type=Path, help="Original traps directory or extracted pack")
-    pack_run.add_argument("--record", action="store_true", help="Use the live provider with one cost cap for the batch")
+    model_source = pack_run.add_mutually_exclusive_group()
+    model_source.add_argument("--record", action="store_true", help="Use the live provider with one cost cap for the batch")
+    model_source.add_argument("--fixtures", type=Path, help="Use only recorded model responses from this directory")
     pack_run.add_argument("--output", type=Path, help="New directory for observations and traces")
     check = commands.add_parser("verify", help="Check calendar, replies and run traces")
     check.add_argument("--port", type=int, help="Check a running sandbox")
@@ -111,7 +113,8 @@ def main():
     if args.command == "trap-pack":
         from .trap_pack import PACK, default_output, run_pack
         try:
-            run_pack(args.pack or PACK / "traps", args.output or default_output(), record=args.record)
+            run_pack(args.pack or PACK / "traps", args.output or default_output(),
+                     record=args.record, fixtures=args.fixtures)
         except (ValueError, OSError, RuntimeError, httpx.HTTPError) as exc:
             parser.exit(1, f"FAIL: {exc}\n")
         return

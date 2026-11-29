@@ -5,6 +5,7 @@ Run Holdfast on a trusted local machine with synthetic mail. The sandbox and mon
 | Control | Enforcement | How to check |
 | --- | --- | --- |
 | Reply policy | The guarded client checks the original sender and allowed domain. A confirmation requires a matching private hold read-back. Blocked sends become drafts. | Set `SEND_MODE=draft` and run the happy demo in a fresh working directory. |
+| Sender review | When a non-scheduling email lists a Reply-To on a different domain from From, Holdfast flags the thread and labels it for human review. The operator can verify the sender through a trusted channel. | Open the [case 02 trace](tests/trap-pack/sender-review/02-urgent-from-the-ceo.jsonl) in the monitor and select **Attention**. |
 | Budget | Each email has a step limit and at most two model calls. The run checks the projected token cost before dispatch. Unknown usage keeps its reservation. | The monitor and JSONL show spend and remaining budget. The safety tests cover pre-dispatch rejection. |
 | Live monitoring | The loopback monitor streams audit events and exposes reasons, policy decisions and budget. Requests to stop a run require its current token and pass an origin check. | Open the printed monitor URL during the demo. |
 | Kill and recovery | The stop flag survives process exit. Cancellation interrupts an in-flight sandbox request. A synchronous provider call may finish remotely after cancellation. Holdfast discards its result. Resume looks up prior writes before repeating them. | Follow the delayed-write exercise in the [README](README.md). |
