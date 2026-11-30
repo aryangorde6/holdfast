@@ -2,7 +2,7 @@
 
 Holdfast turns a scheduling email into a private calendar hold and a reply to the original sender. It checks the local calendar, reads the hold back and sends the confirmation to a SQLite outbox.
 
-**[Watch the 1 min 58 sec demo](demo/holdfast.mp4)**. Nine emails arrive unattended. At 1:17, the eighth email’s trace shows how Holdfast recovered a saved booking after a timeout. At 1:32, a separate run shows the operator stopping a pending write and resuming to one hold and one reply. The video includes English captions.
+**[Watch the 2 min demo](demo/holdfast.mp4)**. Nine emails arrive unattended. At 1:19, the eighth email’s trace shows how Holdfast recovered a saved booking after a timeout. At 1:34, a separate run shows the operator stopping a pending write and resuming to one hold and one reply. The video has a synthetic English voiceover with burned-in and selectable captions. Music: "Immersed" by Kevin MacLeod ([incompetech.com](https://incompetech.com)), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Sound effects from [Pixabay](https://pixabay.com) under the Pixabay Content License.
 
 ## Run the scheduling demo
 
